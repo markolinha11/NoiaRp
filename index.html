@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Engine 2D Modular</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <div id="game-container">
+        <canvas id="gameCanvas" width="800" height="450"></canvas>
+        <div class="ui-overlay" id="ui-stats">FPS: 0</div>
+        
+        <div class="touch-controls">
+            <div class="d-pad">
+                <button class="btn-ctrl" id="btn-left">←</button>
+                <button class="btn-ctrl" id="btn-right">→</button>
+            </div>
+            <div class="action-pad">
+                <button class="btn-ctrl" id="btn-jump">↑</button>
+            </div>
+        </div>
+    </div>
+
+    <script type="module" src="js/main.js"></script>
+</body>
+</html>
