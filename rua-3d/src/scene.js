@@ -100,7 +100,7 @@ export async function loadCity(renderer, base = './', opt = {}) {
           vec3 hz = mix(vec3(.50,.55,.64), vec3(2.2,1.2,.52), pow(s,5.)*.75+.12); gl_FragColor.rgb = mix(gl_FragColor.rgb, hz, f); }`);
     };
     return mat; };
-  await Promise.all(gltf.scene.children.map(async m => { const key = m.name.split('~')[0]; m.material = await (made[key] ??= make(key)); m.matrixAutoUpdate = false; if (key[0] === 'V' && 'ABSNQ'.includes(k)) { m.geometry.computeBoundingSphere(); m.userData.far = ({ flat: 75, prop: 80, wood: 170, bark: 120, dirt: 60, sand: 60, asphalt2: 70, cement: 90, glass: 170, gloss: 170, metal: 190, leaf: 260 })[key.slice(2)] || 300; } m.receiveShadow = key[0] === 'L' || ['V_cement', 'V_sand', 'V_dirt', 'V_asphalt2'].includes(key); }));
+  await Promise.all(gltf.scene.children.map(async m => { const key = m.name.split('~')[0]; m.material = await (made[key] ??= make(key)); m.matrixAutoUpdate = false; if (key[0] === 'V' && 'ABSNQ'.includes(k)) { m.geometry.computeBoundingSphere(); m.userData.far = ({ flat: 75, prop: 80, wood: 170, bark: 120, dirt: 60, sand: 60, asphalt2: 70, cement: 90, glass: 170, gloss: 170, metal: 190, leaf: 260 })[key.slice(2)] || 300; } else if (key[0] === 'V' && k[0] === 'M') { m.geometry.computeBoundingSphere(); m.userData.rad = m.geometry.boundingSphere.radius; m.userData.far = { flat: 150, metal: 110, placa: 70, concrete: 170 }[key.slice(2)] || 130; } m.receiveShadow = key[0] === 'L' || ['V_cement', 'V_sand', 'V_dirt', 'V_asphalt2'].includes(key); }));
   gltf.scene.userData.textures = [ind, mask]; return gltf.scene;
   }
   const dome = new THREE.Mesh(new THREE.SphereGeometry(870, 48, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { t:{value:sky}, uSun:US.uSun },

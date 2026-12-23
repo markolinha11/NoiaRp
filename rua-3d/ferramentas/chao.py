@@ -3,9 +3,9 @@ import mapbox_earcut as ec,cv2,shapely
 from shapely.geometry import Polygon,Point,LineString,MultiPolygon,box as Bx
 from shapely.ops import unary_union,nearest_points
 from shapely.strtree import STRtree
-_D=pickle.load(open(S+'/out/mapa.pkl','rb')) if 'pickle' in globals() else __import__('pickle').load(open(S+'/out/mapa.pkl','rb'))
+_D=pickle.load(open(S+'/out/mapa2.pkl','rb')) if 'pickle' in globals() else __import__('pickle').load(open(S+'/out/mapa2.pkl','rb'))
 import pickle
-QB,QG,LIM,K_=_D['B'],_D['G'],_D['LIM'],_D['K'];mp=lambda x,y:((x-1131.2)*K_,143.55-(y-73.7)*K_)
+QB,QG,LIM,K_=_D['B'],_D['G'],_D['LIM'],_D['K'];NOME=_D['NOME'];mp=lambda x,y:((x-1131.2)*K_,143.55-(y-73.7)*K_)
 R.bit_generator.state=np.random.default_rng(77).bit_generator.state;g=Geo();MS=[];XC=-850;polys=lambda q:[k for k in getattr(q,'geoms',[q]) if k.geom_type=='Polygon' and k.area>.0004]
 HS=[Bx(-26,-30,26,130),Bx(26,-30,78,130)]+[Bx(a,SY+6.3,b,-30) for a,b in GR['S']]+[Bx(a,NY+6.3,b,NY+25.4) for a,b in GR['N']]
 CUT=unary_union(HS);CUTB=CUT.buffer(.02)
@@ -20,7 +20,9 @@ road_t,cem,grs,grs2=(.6,.585,.565),(.74,.72,.68),(.92,1.,.85),(.78,.92,.72)
 gut=blk_.buffer(.45).union(LIM.exterior.buffer(.45)).intersection(LIM).difference(blk_);surf(gut,'cement',(.7,.68,.63),0,0);surf(LIM.difference(blk_).difference(gut),'asphalt',road_t,0,0)
 APR=unary_union([Bx(a,-56,b,SY+6.4) for a,b in GR['S']]+[Bx(a,152,b,NY+6.4) for a,b in GR['N']]).buffer(.6,join_style=2).buffer(-.6,join_style=2)
 MEU={(25,32),(25,37)};CAL=unary_union([Bx(300,-10.6,312,.6),Bx(292.3,-58,312,-29.6)]);LOTS=[];lk=('mato','mato','grama','mato','dirt','mato')
+NOVO=None
 for n,b in QB.items():
+    if n>100 and NOVO is None:NOVO=R.bit_generator.state;R.bit_generator.state=np.random.default_rng(91).bit_generator.state
     c,i=b['curb'],b['inner'];pv=c.difference(i);e1,e2=c.buffer(-.13),c.buffer(-1.05);surf(pv.difference(e1),'concrete',(.78,.76,.71),.158);st=pv.intersection(e1).difference(e2);ap_=APR.union(CAL) if n==25 else APR;surf(st.difference(ap_),'grama',grs,ty=2);surf(st.intersection(ap_),'cement',cem);surf(pv.intersection(e2),'cement',cem)
     rest=i;sep=unary_union([q.exterior.buffer(.055,join_style=2) for q in b['lots']]).intersection(i) if b['lots'] else Polygon()
     for j,q in enumerate(b['lots']):
@@ -31,6 +33,7 @@ for n,b in QB.items():
     surf(sep.difference(APR),'concrete',(.86,.84,.8));surf(i.intersection(APR),'cement',cem);rest=rest.difference(unary_union(b['lots']+[sep]).buffer(.001))
     if 'green' in b:surf(b['green'].difference(sep),'grama',grs2,ty=2);rest=rest.difference(b['green'].buffer(.001))
     surf(rest,'grama',grs2,ty=2)
+R.bit_generator.state=NOVO;NOVO=None
 # park pieces
 px=lambda *c:[mp(*q) for q in c];pw=1.25;cc=mp(1232.5,500.5);ln_=lambda *c:LineString(px(*c))
 def curve(*c):
@@ -51,11 +54,14 @@ for n,b in QG.items():
 vin=LIM.buffer(.13).difference(LIM);surf(vin,'concrete',(.78,.76,.71),.158);surf(VG.difference(vin),'grama',grs,ty=2)
 # ---- triangles, cut at the bends of the relief and grouped for culling
 T0=time.time() if 'time' in globals() else 0
-RAW={0:{},1:{},2:{}}
+# tiles: three of 500 m for the first plan, two of 600 m for Setvalley 1 and 2
+TIL=[(-850,-290,500),(-350,-290,500),(150,-290,500),(-400,-890,600),(200,-890,600)]
+def tile(x,y=0):return min(2,max(0,int((x-XC)//500))) if y>=-290 else 3 if x<200 else 4
+RAW={i:{} for i in range(5)}
 def put(P,n,mat,tint,I):   # P: (n,3) with height above the street
-    x=P[:,0].mean();ti=min(2,max(0,int((x-XC)//500)));ch=int((x-XC)//250);d=RAW[ti].setdefault(f'{mat}~{ch}',dict(P=[],N=[],U=[],T=[],L=[],I=[],n=0));Q=P.copy();Q[:,2]+=hill(P[:,1]);x0=XC+500*ti
-    d['P'].append(Q);d['N'].append(np.broadcast_to(n,P.shape) if np.ndim(n)==1 else n);d['U'].append(P[:,:2]/TILE[mat]);d['T'].append(np.tile(np.array(tint,float),(len(P),1)));d['L'].append(np.clip((P[:,:2]-[x0,-290])/500,0,1));d['I'].append(np.asarray(I)+d['n']);d['n']+=len(P)
-cells=[Bx(XC-10 if i==0 else XC+i*100,y,XC+i*100+100+(10 if i==14 else 0),y+10) for i in range(15) for y in range(-300,200,10)];tr=STRtree(cells);nt=0
+    x,y=P[:,0].mean(),P[:,1].mean();ti=tile(x,y);x0,y0_,sz_=TIL[ti];ch=int((x-XC)//250) if ti<3 else int((x-x0)//300)*2+int((y-y0_)//300);d=RAW[ti].setdefault(f'{mat}~{ch}',dict(P=[],N=[],U=[],T=[],L=[],I=[],n=0));Q=P.copy();Q[:,2]+=hill(P[:,1])
+    d['P'].append(Q);d['N'].append(np.broadcast_to(n,P.shape) if np.ndim(n)==1 else n);d['U'].append(P[:,:2]/TILE[mat]);d['T'].append(np.tile(np.array(tint,float),(len(P),1)));d['L'].append(np.clip((P[:,:2]-[x0,y0_])/sz_,0,1));d['I'].append(np.asarray(I)+d['n']);d['n']+=len(P)
+cells=[Bx(XC-10 if i==0 else XC+i*100,y,XC+i*100+100+(10 if i==14 else 0),y+10) for i in range(15) for y in range(-900,200,10)];tr=STRtree(cells);nt=0
 for q,mat,tint,z,ty in SURF:
     if not q.is_valid:q=q.buffer(0)
     for j in tr.query(q,predicate='intersects'):
@@ -70,10 +76,9 @@ for a,b_ in zip(rs,rs[1:]):
         q0,q1=2*math.pi*i/ns,2*math.pi*(i+1)/ns;v=np.array([(LAG[0]+r*math.cos(q),LAG[1]+r*math.sin(q)) for r,q in((a,q0),(a,q1),(b_,q1),(b_,q0))]);zz=.15+dz(v[:,0],v[:,1]);h=.05;nn=np.column_stack([-(dz(v[:,0]+h,v[:,1])-dz(v[:,0]-h,v[:,1]))/(2*h),-(dz(v[:,0],v[:,1]+h)-dz(v[:,0],v[:,1]-h))/(2*h),np.ones(4)]);nn/=np.linalg.norm(nn,axis=1,keepdims=True);put(np.column_stack([v,zz]),nn,'grama',grs2,[0,1,2,0,2,3] if b_ else [0,1,2])
 print('chao tris',nt,{k:sum(d['n'] for d in v.values()) for k,v in RAW.items()})
 # ---- details with light per vertex, one bucket per tile
-def tile(x):return min(2,max(0,int((x-XC)//500)))
-VT={0:Geo(),1:Geo(),2:Geo()};SOLM=[];CIR=[];BXM=[]
-def on(x):
-    global g;g=VT[tile(x)];return g
+VT={i:Geo() for i in range(5)};SOLM=[];CIR=[];BXM=[]
+def on(x,y=0):
+    global g;g=VT[tile(x,y)];return g
 def msol(*q):SOLM.append([round(float(v),3) for v in q])
 def curbs(ring,sg):
     c=np.array(ring.coords)
@@ -84,17 +89,18 @@ def curbs(ring,sg):
         for t0,t1 in zip(ts,ts[1:]):
             p,q=a+(b_-a)*t0,a+(b_-a)*t1;m_=Point((p+q)/2)
             if t1-t0<1e-6 or CUT.buffer(-.05).contains(m_) or(sg<0 and blk_.buffer(.05).contains(m_)) or(sg>0 and LIM.exterior.distance(m_)<.03):continue
-            n=np.array([q[1]-p[1],p[0]-q[0],0])*sg;on(m_.x).poly([V(*p,0),V(*q,0),V(*q,.158),V(*p,.158)],'concrete',(.76,.74,.69),hint=n)
+            n=np.array([q[1]-p[1],p[0]-q[0],0])*sg;on(m_.x,m_.y).poly([V(*p,0),V(*q,0),V(*q,.158),V(*p,.158)],'concrete',(.76,.74,.69),hint=n)
 for u in polys(blk_):
     u=shapely.geometry.polygon.orient(u);curbs(u.exterior,1)
 curbs(shapely.geometry.polygon.orient(LIM).exterior,-1)
 # lot markers, number plates, street trees
-cellL=lambda i:(i%8/8,1-(i//8+1)*48/1024,(i%8+1)/8,1-(i//8)*48/1024);cellN=lambda i:(i%4/4,.5-(i//4+1)*64/1024,(i%4+1)/4,.5-(i//4)*64/1024)
+cellL=lambda i:(i%8/16,1-(i//8+1)*48/1024,(i%8+1)/16,1-(i//8)*48/1024);cellN=lambda i:(i%4/8,.5-(i//4+1)*64/1024,(i%4+1)/8,.5-(i//4)*64/1024);cellS=lambda i:(.5+i%8/16,1-(i//8+1)*48/1024,.5+(i%8+1)/16,1-(i//8)*48/1024)
 def plate(p,e,w,h,uv,back=True):   # p: centre, e: right-hand direction seen from the front
     n=np.cross(e,Z);x0,y0,x1,y1=uv;P=lambda k:[p-e*w/2-Z*h/2+n*k,p+e*w/2-Z*h/2+n*k,p+e*w/2+Z*h/2+n*k,p-e*w/2+Z*h/2+n*k];g.poly(P(0),'placa',(1,1,1),[n]*4,[(x0,y0),(x1,y0),(x1,y1),(x0,y1)],hint=n);back and g.poly(P(-.012),'metal',(.35,.36,.37),hint=-n)
 TREES=[];seen=set();stk=set()
 APB=APR.buffer(.5);frL=[]
 for n,j,q,c in LOTS:
+    if n>100 and NOVO is None:NOVO=R.bit_generator.state;R.bit_generator.state=np.random.default_rng(92).bit_generator.state
     co=np.array(q.exterior.coords);ext=c.exterior;f=[(a,b_) for a,b_ in zip(co,co[1:]) if 2.2<ext.distance(Point(a))<2.9 and 2.2<ext.distance(Point(b_))<2.9 and np.linalg.norm(b_-a)>.05]
     ang=lambda i:co[i%(len(co)-1)]
     for i in range(len(co)-1):
@@ -104,16 +110,17 @@ for n,j,q,c in LOTS:
             if any((k[0]+x,k[1]+y) in stk for x in(-1,0,1) for y in(-1,0,1)) or CUT.buffer(.3).contains(Point(b_)):continue
             stk.add(k)
             if n==25 and any(QB[25]['lots'][w-1].buffer(.3).contains(Point(b_)) for _,w in MEU):continue
-            on(b_[0]).box(V(b_[0]-.045,b_[1]-.045,.1),V(b_[0]+.045,b_[1]+.045,.55),'concrete',(.95,.94,.9),f='xXyYZ')
+            on(b_[0],b_[1]).box(V(b_[0]-.045,b_[1]-.045,.1),V(b_[0]+.045,b_[1]+.045,.55),'concrete',(.95,.94,.9),f='xXyYZ')
     if not f:continue
     a,b_=max(f,key=lambda e:np.linalg.norm(e[1]-e[0]));m_=(a+b_)/2;ne=np.array(nearest_points(ext,Point(m_))[0].coords[0]);o=nz(ne-m_);p=m_-o*.45;e=V(-o[1],o[0],0)
-    on(p[0]) if (n,j) not in MEU else globals().update(g=Geo());g.box(V(p[0]-.02,p[1]-.02,.1),V(p[0]+.02,p[1]+.02,1.),'metal',(.5,.5,.5),f='xXyY');O=V(o[0],o[1],0)*.03;plate(V(*p,1.12)+O,e,.5,.19,cellL(n-1));plate(V(*p,.93)+O,e,.5,.19,cellL(39+j))
+    on(p[0],p[1]) if (n,j) not in MEU else globals().update(g=Geo());g.box(V(p[0]-.02,p[1]-.02,.1),V(p[0]+.02,p[1]+.02,1.),'metal',(.5,.5,.5),f='xXyY');O=V(o[0],o[1],0)*.03;plate(V(*p,1.12)+O,e,.5,.19,cellL(n-1) if n<100 else cellS(n-101));plate(V(*p,.93)+O,e,.5,.19,cellL(39+j) if n<100 else cellS(38+j))
     for h in f[:1]+f[-1:]:
         for w in h:
             ne=np.array(nearest_points(ext,Point(w))[0].coords[0]);o=nz(ne-w);t=ne-o*.62;k=Point(t)
-            if any(abs(t[0]-x)<6.2 and abs(t[1]-y)<6.2 for x,y,*_ in TREES) or CUT.buffer(1).contains(k) or APB.contains(k):continue
+            dm=6.2 if n<100 else 8.6
+            if any(abs(t[0]-x)<dm and abs(t[1]-y)<dm for x,y,*_ in TREES) or CUT.buffer(1).contains(k) or APB.contains(k):continue
             TREES.append((float(t[0]),float(t[1]),int(R.integers(5)),float(R.uniform(.85,1.12)),.15))
-for x,w in((-4.9+a,0) for a in(3.9,14.7)):pass
+R.bit_generator.state=NOVO
 for xs,y in((GR['S'],-55.0),(GR['N'],152.65)):
     for a,b_ in xs:
         for x in(a+.3,b_-.3)[:1 if b_-a<11 else 2]:TREES.append((x,y,int(R.integers(5)),1.,.15))
@@ -124,7 +131,7 @@ for x,y,r in json.load(open(S+'/out/arv.json')):   # as drawn on the plan
 for x,y,*_ in TREES:CIR.append([round(x,2),round(y,2),.16 if len(CIR)<STN else .28])
 # trees beyond the fence
 OUT=LIM.buffer(85).difference(LIM.buffer(7));x0,y0,x1,y1=OUT.bounds;pb=shapely.prepared.prep(OUT);k=0
-while k<330:
+while k<470:
     x,y=R.uniform(x0,x1),R.uniform(y0,y1)
     if pb.contains(Point(x,y)):TREES.append((x,y,5+int(R.integers(3)),float(R.uniform(.8,1.5)),.05));k+=1
 # ---- poles and wires on the other streets
@@ -147,6 +154,49 @@ line([(cr(n)[0]+w,152.07-3.75) for n in(2,6,12,16,21,26,30) for w in np.arange(1
 line([(cr(n)[0]+4.1,-55.55-3.75) for n in(13,14,15,17,18,19,20,22,23,24,25)],1,1)
 line([(x,mp(0,133)[1]-3.75+.0) for x in np.arange(-608,-300,33.)],1,1) if 0 else None
 line([(x,mp(0,436)[1]-2) for x in np.arange(-770,-650,33.)],1,1) if 0 else None
+# Setvalley 1 and 2: poles and wires that follow the slanted streets, trees of the avenues, squares and woods
+R9=np.random.default_rng(93);_bk=blk_.buffer(-.15);ANG=[0,math.pi/2]
+def dirl(l):a,b_=np.array(l.coords[0]),np.array(l.coords[-1]);d=(b_-a)/np.linalg.norm(b_-a);return d if d[1]>=0 else -d
+ANG+=[math.atan2(-dirl(_D['ST'][k])[0],dirl(_D['ST'][k])[1]) for k in('A3','B4')]   # turn from the north direction
+_rot=lambda a,v:np.array([math.cos(a)*v[0]-math.sin(a)*v[1],math.sin(a)*v[0]+math.cos(a)*v[1]])
+def fila(l,off=0.,st=34.,lado=1):   # poles along a line; off: extra distance from the centre
+    n=max(1,int(l.length/st));prev=None
+    for i in range(n+1):
+        for dd in(0,3,-3,6,-6,9,-9):
+            d=np.clip(6+(l.length-12)*(i/n if n else .5)+dd,2,l.length-2);c=np.array(l.interpolate(d).coords[0]);e=np.array(l.interpolate(min(d+1,l.length)).coords[0])-np.array(l.interpolate(max(d-1,0)).coords[0]);e/=np.linalg.norm(e);e=e if e[1]>=0 else -e;th=math.atan2(-e[0],e[1])
+            k=min((0,2,3),key=lambda q:abs((ANG[q]-th+math.pi/2)%math.pi-math.pi/2));dl=abs((ANG[k]-th+math.pi/2)%math.pi-math.pi/2)
+            if dl>.3:continue
+            u=_rot(ANG[k],(-1,0));o=c+u*off;p=o+u*4.12
+            if _bk.contains(Point(p)) and all(math.hypot(p[0]-x,p[1]-y)>15 for x,y in PP):break
+        else:prev=None;continue
+        PP.append(tuple(p));POLES.append((float(o[0]),float(o[1]),k));CIR.append([round(float(p[0]),2),round(float(p[1]),2),.17]);P_=V(*p,0);q=V(*-u,0)
+        for t in[t for t in TREES if math.hypot(t[0]-p[0],t[1]-p[1])<2.2]:TREES.remove(t)
+        if prev is not None and np.linalg.norm(P_-prev)<62:
+            on(*p);w=lambda a,z,s_,r:g.tube(sag(prev+q*a+Z*z,P_+q*a+Z*z,s_,5),r,'flat',bl,3)
+            for a in(-.85,.3,.85):w(a,9.05,.42,.0095)
+            for z in(7.,7.3,7.6):w(.2,z,.5,.01)
+            for z,s_,r in((5.75,.62,.02),(5.5,.8,.013)):w(.14,z,s_,r)
+        prev=P_
+PP=[]
+for k in('L1','L1b','A1','A2','A3','A4','A5','A6','A7','A8','Bm','B0','B1','B2','B3','B4','B5','B6','B7','S1','S2','S3','S4','S5','S6','S7','S8','S9','V','HW1','N0'):fila(_D['ST'][k])
+for l in _D['BLV']:fila(l,5.65)
+def solto(x,y,k,s_,z=.15):TREES.append((float(x),float(y),k,float(s_),z));CIR.append([round(float(x),2),round(float(y),2),.2])
+for n,b in QG.items():
+    if n[:2]!='sv':continue
+    c=b['curb'];i=c.buffer(-3.2 if b['kind']=='mata' else -1.2)
+    if i.is_empty:continue
+    if c.area<250:   # median: a line of small trees
+        r=c.minimum_rotated_rectangle.exterior.coords;e=max(((np.array(a),np.array(b_)) for a,b_ in zip(r,r[1:])),key=lambda q:np.linalg.norm(q[1]-q[0]));L_=np.linalg.norm(e[1]-e[0]);d=(e[1]-e[0])/L_;m_=np.array(c.centroid.coords[0])
+        for t in np.arange(-L_/2+4,L_/2-3,9.):solto(*(m_+d*t),int(R9.integers(5)),R9.uniform(.8,1.05))
+        continue
+    dn=dict(mata=75,parque=150,verde=130,praca=110,cant=260).get(n[3:].rstrip('0123456789'),120);x0,y0,x1,y1=i.bounds;got=[];pi=shapely.prepared.prep(i)
+    for _ in range(4000):
+        if len(got)>=c.area/dn:break
+        x,y=R9.uniform(x0,x1),R9.uniform(y0,y1)
+        if pi.contains(Point(x,y)) and all(math.hypot(x-a,y-b_)>5 for a,b_ in got):got.append((x,y));solto(x,y,5+int(R9.integers(3)) if R9.random()<(.85 if 'mata' in n else .5) else int(R9.integers(5)),R9.uniform(.8,1.3))
+CARN=[]
+for k,f_,sd in(('A3',.3,1),('A6',.6,-1),('L1',.25,1),('L1',.7,-1),('B3',.4,1),('B6',.3,-1),('S3',.5,1),('S5',.35,-1),('S8',.6,1),('B1',.3,1)):
+    l=_D['ST'][k];c=np.array(l.interpolate(f_,normalized=True).coords[0]);e=np.array(l.interpolate(f_+.01,normalized=True).coords[0])-c;e/=np.linalg.norm(e);p=c+np.array([e[1],-e[0]])*2.65*sd;CARN.append((float(p[0]),float(p[1]),math.atan2(e[0],-e[1])+(0 if sd>0 else math.pi),[(.62,.62,.6),(.05,.09,.2),(.13,.013,.012),(.3,.31,.32),(.02,.09,.05)][len(CARN)%5]))
 # street name signs
 def sign(n,cor,l):   # at the rounded corner of a block: names along x and along y
     c=QB[n]['curb'];b=c.bounds;co=(b[0] if 'w' in cor else b[2],b[3] if 'n' in cor else b[1]);ne=np.array(nearest_points(c.exterior,Point(co))[0].coords[0]);o=nz(np.array(co)-ne);p=ne-o*.5;on(p[0]);g.tube([V(*p,.1),V(*p,2.75)],.03,'metal',(.55,.56,.57),6);CIR.append([round(p[0],2),round(p[1],2),.08])
@@ -162,19 +212,19 @@ fc=LIM.buffer(2.1,join_style=1).exterior;nf=int(fc.length/2.9);pt=[np.array(fc.i
 Fh=unary_union([Bx(a-1,NY+20,b_+1,NY+30) for a,b_ in GR['N']])
 for a,b_ in zip(pt,pt[1:]):
     if Fh.contains(Point(a)):continue
-    on(a[0]);g.box(V(a[0]-.06,a[1]-.06,0),V(a[0]+.06,a[1]+.06,1.65),'concrete',(.72,.7,.66),f='xXyYZ')
+    on(a[0],a[1]);g.box(V(a[0]-.06,a[1]-.06,0),V(a[0]+.06,a[1]+.06,1.65),'concrete',(.72,.7,.66),f='xXyYZ')
     for z in(.5,.85,1.2,1.52):
         for h in(1,-1):n_=V(b_[1]-a[1],a[0]-b_[0],0)*h;g.poly([V(*a,z),V(*b_,z),V(*b_,z+.014),V(*a,z+.014)],'metal',(.42,.42,.42),hint=n_)
 # field beyond the fence and a plate under everything (hides hairline gaps)
-FLD=LIM.buffer(150).difference(LIM.buffer(2.0));tr2=STRtree([k for k in polys(FLD)]);BS=Bx(-1100,-500,900,400)
+FLD=LIM.buffer(150).difference(LIM.buffer(2.0));tr2=STRtree([k for k in polys(FLD)]);BS=0
 for x in range(-1000,810,45):
-    for y in range(-410,330,10):
+    for y in range(-1000,330,10):
         cel=Bx(x,y,x+45,y+10);inn=LIM.buffer(1.5).intersection(cel).area
         if inn>.999*450:
-            if (Point(*LAG).distance(cel)>LR-3):on(x+22).poly([V(x,y,-.06),V(x+45,y,-.06),V(x+45,y+10,-.06),V(x,y+10,-.06)],'flat',(.12,.115,.11),hint=Z)
+            if (Point(*LAG).distance(cel)>LR-3):on(x+22,y+5).poly([V(x,y,-.06),V(x+45,y,-.06),V(x+45,y+10,-.06),V(x,y+10,-.06)],'flat',(.12,.115,.11),hint=Z)
             continue
         for q in polys(LIM.buffer(150).difference(LIM.buffer(2.0)).intersection(cel)):
-            v=np.array(shapely.geometry.polygon.orient(q).exterior.coords)[:-1];I=ec.triangulate_float64(v,np.array([len(v)],np.uint32)).reshape(-1,3);on(x+22)
+            v=np.array(shapely.geometry.polygon.orient(q).exterior.coords)[:-1];I=ec.triangulate_float64(v,np.array([len(v)],np.uint32)).reshape(-1,3);on(x+22,y+5)
             for t in I:g.poly([V(*v[i],.04) for i in t],'grama',(.8,.85,.62),hint=Z)
 # ---- water in the pond
 on(LAG[0]);w=[V(LAG[0]+17*math.cos(a)*(1+.12*math.sin(3*a)),LAG[1]+15*math.sin(a)*(1+.1*math.cos(2*a)),-1.62) for a in np.linspace(0,2*math.pi,41)]
@@ -259,21 +309,21 @@ def tree_lo(p,H,cells,rad,weep):
         q=i*2.399;f=1-2*(i+.5)/n;s_=math.sqrt(1-f*f);out=V(math.cos(q)*s_,math.sin(q)*s_,f);o=c+out*V(rad,rad,H*.29)*.55;d=nz(out+Z*(.3-weep));z=rad*R.uniform(.75,1.);g.card(o,d,nz(np.cross(d,V(*R.normal(0,1,3)))),z*(1+weep*.4),z*1.05,cells[i%len(cells)],nz(out*1.2+Z*.35),tuple(np.array((1,1,1))*R.uniform(.62,.92)),.0,bool(i%2))
 for i,(H,ce,ra,we) in enumerate(TP):
     big=H>7;tree(V(i*20,0,0),H,ce,ra,we,120 if big else 62,.2 if big else .085,size=1.75 if big else 1.12,low=.36 if big else .42);tree_lo(V(i*20,30,0),H,ce,ra,we)
-for k in(0,1):
-    n=len(g.vl);pole(-1,0,True);M_=np.eye(3) if k==0 else np.array([[0,1,0],[-1,0,0],[0,0,1.]])
+for k in range(4):
+    n=len(g.vl);a=ANG[k];pole(-1,0,True);M_=np.eye(3) if k==0 else np.array([[0,1,0],[-1,0,0],[0,0,1.]]) if k==1 else np.array([[math.cos(a),-math.sin(a),0],[math.sin(a),math.cos(a),0],[0,0,1.]])
     for j in range(n,len(g.vl)):m_,t,P,uv,N=g.vl[j];g.vl[j]=(m_,t,[M_@q+V((8+k)*20,0,0) for q in P],uv,[M_@q for q in N])
 GT=g;GT.lm=[];GT.isl=[];GT.plane(V(-60,-60,0),X,Y,340,150,Z,'cement',(.6,.6,.52),dens=.05,kind='top')
 SOL,SW=[],[];COL['c']=[];COL['b']=[]
 # ---- sectors for the bake
 I2=np.eye(2)
-for t in range(3):
+for t in range(5):
     LMr={k:dict(P=np.concatenate(d['P']),N=np.concatenate(d['N']),U=np.concatenate(d['U']),T=np.concatenate(d['T']),L=np.concatenate(d['L']),I=np.concatenate(d['I']).astype(np.uint32)) for k,d in RAW[t].items()}
-    SECT.append(dict(name=f'M{t}',M=I2,t=V(0,0),ends=(0,1),grid=(0,1,0,1),lm=[],isl=[],vl=VT[t].vl,ph=[],raw=LMr,col=None))
+    SECT.append(dict(name=f'M{t}',M=I2,t=V(0,0),ends=(0,1),grid=(0,1,0,1),lm=[],isl=[],vl=VT[t].vl,ph=[],raw=LMr,til=TIL[t],col=None))
 SECT.append(dict(name='T',M=I2,t=V(0,0),ends=(0,1),grid=(0,1,0,1),lm=GT.lm,isl=GT.isl,vl=GT.vl,ph=GT.ph,flat=1,col=None))
-SECT[-4]['col']=dict(circles=CIR,boxes=[[round(float(v),2) for v in b] for b in BXM],cars=[[float(x),float(y),a,list(c)] for x,y,a,c in((-46.5,72,0,(.62,.62,.6)),(49.0+58,22,math.pi,(.13,.013,.012)),(-128,-10,0,(.05,.09,.2)),(*mp(1240,344.5),math.pi/2,(.5,.5,.5)),(*mp(1545,200),0,(.3,.31,.32)),(*mp(1700,430),math.pi/2,(.45,.3,.03)),(*mp(800,340.5),-math.pi/2,(.02,.09,.05)),(*mp(502,110),0,(.62,.62,.6)),(*mp(300,240),math.pi,(.13,.013,.012)),(*mp(1010,480),.3,(.02,.05,.13)))],solids=SOLM,street=dict(o=[0,0],rot=0))
+[q for q in SECT if q['name']=='M0'][0]['col']=dict(circles=CIR,boxes=[[round(float(v),2) for v in b] for b in BXM],cars=[[float(x),float(y),a,list(c)] for x,y,a,c in((-46.5,72,0,(.62,.62,.6)),(49.0+58,22,math.pi,(.13,.013,.012)),(-128,-10,0,(.05,.09,.2)),(*mp(1240,344.5),math.pi/2,(.5,.5,.5)),(*mp(1545,200),0,(.3,.31,.32)),(*mp(1700,430),math.pi/2,(.45,.3,.03)),(*mp(800,340.5),-math.pi/2,(.02,.09,.05)),(*mp(502,110),0,(.62,.62,.6)),(*mp(300,240),math.pi,(.13,.013,.012)),(*mp(1010,480),.3,(.02,.05,.13)),*CARN)],solids=SOLM,street=dict(o=[0,0],rot=0))
 INST=dict(trees=TREES,poles=POLES)
 # ---- height / limit map used by the game, and the drawing for the radar
-RES=.5;RX,RY=-860,-275;RW,RH=3060,930;f4=4
+RES=.5;RX,RY=-860,-890;RW,RH=3060,2160;f4=4
 def fill(im,q,c,k,z=0):
     for u in polys(q):cv2.fillPoly(im,[np.round((np.array(r.coords)-[RX,RY])*k*16).astype(np.int32) for r in(u.exterior,*u.interiors)],c,cv2.LINE_8,4)
 def sdf(q):
@@ -294,9 +344,12 @@ MAPA=dict(casas=[[round(float(v),2) for v in(b.bounds[0],b.bounds[2],b.bounds[1]
 print('lotes livres',len(LOTS),'arvores',len(TREES),'postes',len(POLES),'solidos',len(SOLM),'vl',[len(v.vl) for v in VT.values()],len(GT.vl))
 # number and street plates
 from PIL import Image,ImageDraw,ImageFont
-fo=lambda s_:ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',s_);im=Image.new('RGB',(1024,1024),(235,235,230));dr=ImageDraw.Draw(im)
+fo=lambda s_:ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',s_);im=Image.new('RGB',(2048,1024),(235,235,230));dr=ImageDraw.Draw(im)
 for i in range(80):
     x,y=i%8*128,i//8*48;t='QUADRA %d'%(i+1) if i<39 else 'LOTE %d'%(i-38);bg,fg=((22,84,52),(240,240,235)) if i<39 else((240,240,235),(20,20,22));dr.rectangle((x,y,x+127,y+47),fill=bg);f=fo(19);w=dr.textlength(t,font=f);dr.text((x+64-w/2,y+12),t,font=f,fill=fg)
+for i in range(39+80):
+    x,y=1024+i%8*128,i//8*48;t=NOME.get(101+i,'').replace('SV1 QUADRA','SETVALLEY 1  QD').replace('SV2 QUADRA','SETVALLEY 2  QD') if i<39 else 'LOTE %d'%(i-38);bg,fg=((22,84,52),(240,240,235)) if i<39 else((240,240,235),(20,20,22));dr.rectangle((x,y,x+127,y+47),fill=bg);l_=t.split('  ')
+    for m_,t in enumerate(l_):f=fo(15 if len(l_)>1 else 19);w=dr.textlength(t,font=f);dr.text((x+64-w/2,y+(6+19*m_ if len(l_)>1 else 12)),t,font=f,fill=fg)
 for i,t in enumerate(NM):
     x,y=i%4*256,512+i//4*64;dr.rectangle((x,y,x+255,y+63),fill=(20,52,120));dr.rectangle((x+3,y+3,x+252,y+60),outline=(235,235,235),width=2);f=fo(20 if len(t)<18 else 18);w=dr.textlength(t,font=f);dr.text((x+128-w/2,y+20),t,font=f,fill=(245,245,245))
 im.save(S+'/out/tex/placa_d.jpg',quality=90)

@@ -23,7 +23,7 @@ export function plant(g, info, world, scene, vol) {
   return { sets, blade, update(cam, x, y, yaw, fov) {
     if (Math.hypot(x - lx, y - ly) > 2.5 || Math.abs(Math.atan2(Math.sin(yaw - lw), Math.cos(yaw - lw))) > .12) {
       lx = x; ly = y; lw = yaw; for (const k in sets) for (const m of sets[k]) m.count = 0; const fx = Math.sin(yaw), fy = -Math.cos(yaw), cs = Math.cos(Math.min(1.5, fov / 2 + .2));
-      for (const [tx, ty, p, s, z] of T) { const dx = tx - x, dy = ty - y, d = Math.hypot(dx, dy); if (d > (p >= TP ? 190 : 480) || d > 14 && dx * fx + dy * fy < d * cs - 5) continue; const far = p < TP && d > (p > 4 ? 60 : 34) ? 1 : 0, l = sets[(far ? FAR[p] : p) * 2 + far]; if (!l) continue; M.makeScale(s, s, s).setPosition(tx, z, -ty); for (const m of l) m.setMatrixAt(m.count++, M); }
+      for (const [tx, ty, p, s, z] of T) { const dx = tx - x, dy = ty - y, d = Math.hypot(dx, dy); if (d > (p >= TP ? 190 : 400) || d > 14 && dx * fx + dy * fy < d * cs - 5) continue; const far = p < TP && d > (p > 4 ? 60 : 34) ? 1 : 0, l = sets[(far ? FAR[p] : p) * 2 + far]; if (!l) continue; const e = p >= TP ? 1 : s * Math.min(1, (404 - d) / 60); M.makeScale(e, e, e).setPosition(tx, z, -ty); for (const m of l) m.setMatrixAt(m.count++, M); }
       for (const k in sets) for (const m of sets[k]) if (m.count) { m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, m.count * 16); m.instanceMatrix.needsUpdate = true; m.visible = true; } else m.visible = false;
     }
     if (Math.hypot(x - gx, y - gy) > 1.2) {

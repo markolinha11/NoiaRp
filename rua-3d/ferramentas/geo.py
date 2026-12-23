@@ -97,5 +97,5 @@ def sag(a,b,s,n=10):
 def rotz(a):c,s=math.cos(a),math.sin(a);return np.array([[c,-s,0],[s,c,0],[0,0,1.]])
 def rotx(a):c,s=math.cos(a),math.sin(a);return np.array([[1,0,0],[0,c,-s],[0,s,c.real]])
 
-_ks=np.arange(-320,261,10.);_sl=np.interp(_ks,[-320,-240,-170,-110,-60,-30,10,45,75,95,120,170,200],[.0,-.006,.012,.02,.012,.004,.012,.03,.026,-.004,-.04,-.05,-.01]);_h=np.concatenate([[0],np.cumsum((_sl[1:]+_sl[:-1])/2*10)]);_h-=np.interp(0,_ks,_h)
+_ks=np.arange(-960,261,10.);_sl=np.interp(_ks,[-960,-820,-720,-600,-500,-400,-320,-240,-170,-110,-60,-30,10,45,75,95,120,170,200],[0,0,-.009,.011,.006,-.007,.0,-.006,.012,.02,.012,.004,.012,.03,.026,-.004,-.04,-.05,-.01]);_h=np.concatenate([[0],np.cumsum((_sl[1:]+_sl[:-1])/2*10)]);_h-=np.interp(0,_ks,_h)
 def hill(y):return np.interp(y,_ks,_h)

@@ -4,7 +4,7 @@ from mathutils import Matrix
 from geo import *
 S=sys.argv[1];Q=sys.argv[2] if len(sys.argv)>2 else 'draft'
 T_=sys.argv[3]
-RAWT=T_[0]=='M' and T_!='MV';LMS,INDS,NS,NI={'M0':(2048,1024,14,40),'M1':(2048,1024,16,48),'M2':(2048,1024,14,40),'MV':(64,32,4,4),'T':(256,128,24,96),'A':(4096,2048,18,64),'B':(3072,1536,18,48),'S':(2048,1024,18,48),'Q':(2048,1024,18,48),'N':(2048,1024,18,48)}[T_]
+RAWT=T_[0]=='M' and T_!='MV';LMS,INDS,NS,NI={'M0':(2048,1024,14,40),'M1':(2048,1024,16,48),'M2':(2048,1024,14,40),'M3':(2048,1024,14,40),'M4':(2048,1024,14,40),'MV':(64,32,4,4),'T':(256,128,24,96),'A':(4096,2048,18,64),'B':(3072,1536,18,48),'S':(2048,1024,18,48),'Q':(2048,1024,18,48),'N':(2048,1024,18,48)}[T_]
 if Q!='final':LMS//=2;INDS//=2;NS,NI=5,8
 SECT,LAMPS,INST=pickle.load(open(S+'/out/geo.pkl','rb'));mean=json.load(open(S+'/out/mean.json'));t0=time.time()
 mean.update(metal=[1,1,1],flat=[1,1,1],gloss=[1,1,1],glass=[1,1,1],leaf=[1,1,1],prop=[.35,.33,.3],fibro=[.4,.4,.4],grass=[.2,.25,.1],ramos=[.12,.1,.08])
@@ -145,7 +145,7 @@ if T_!='T':   # repeated trees and poles
     v_=gather([q for q in SECT if q['name']=='T'][0]);FLAT[0]=0;pro={}
     for m,d in v_.items():
         t=d['I'].reshape(-1,3);k=np.round(d['P'][t[:,0],0]/20).astype(int);lo_=d['P'][t[:,0],1]>15
-        for i in range(10):
+        for i in range(12):
             tt=t[(k==i)&~lo_]
             if len(tt):u,inv=np.unique(tt,return_inverse=True);P=d['P'][u]-[i*20,0,0];o=obj('p',P,inv.ravel(),ML if m=='leaf' else MV,None if m=='leaf' else np.clip(d['T'][u]*np.array(mean[m]),0,.95),[('uv',d['U'][u])]);pro.setdefault(i,[]).append(o.data);bpy.data.objects.remove(o)
     LX=[(x,y,z,p,s_) for x,y,p,s_,z in INST['trees']]+[(x,y,0,8+a,1) for x,y,a in INST['poles']]
@@ -165,7 +165,7 @@ def cloud(name,c,nn,mt):
     o=obj(name,qv,(ii[:,None]*4+np.array([0,1,2,0,2,3])).ravel(),mt,None,[('lm',qu)]);return o,PS_,n
 nz_=lambda v_:v_/np.maximum(1e-9,np.linalg.norm(v_,axis=1,keepdims=True))
 GH=np.array([.22,.64,1.06,1.48,1.9,3.2,4.5,5.8,7.1]);g0,g1,g2,g3=SEC['grid'];VOL=not RAWT and T_!='T'
-if T_=='MV':g0,g1,g2,g3=-852,660,-268,182;GH=np.array([.3,1.6])
+if T_=='MV':g0,g1,g2,g3=-852,660,-888,182;GH=np.array([.3,1.6])
 sa,sb=(4,1) if T_=='MV' else(.5,.25);gx,gy=np.arange(g0,g1,sa),np.arange(g2,g3,sa);fx,fy=np.arange(g0,g1,sb),np.arange(g2,g3,sb)
 def grid(ax_,ay):Zg,Xg,Yg=np.meshgrid(GH,ax_,ay,indexing='ij');q=np.stack([Xg,Yg,Zg],-1).reshape(-1,3);return world(q,SEC['M'],SEC['t'])
 SO=np.array([(q+[0,0,0]) if len(q)==6 else q for k in SECT if k.get('col') for q in k['col']['solids']],float)
@@ -222,4 +222,4 @@ for m in(MLM,MP):
 if T_!='MV':res['Lsun']=bake(oL,LMS,NS,{'DIRECT'})[...,0];res['Psun']=bake(oP,PS,32,{'DIRECT'},0)[...,0]
 if VOL:q=grid(fx,fy);ok=free(q);res['Bsun']=bakecloud(q,np.tile(SUN,(len(q),1)),ok,((sun,8,{'DIRECT'}),))[0][:,0];res['gs']=np.array([len(gx),len(gy),len(fx),len(fy),len(GH)])
 if T_=='MV':LM=VL={}
-res['g0']=np.array([g0,g2]);np.savez(S+f'/out/bake_{Q}_{T_}.npz',**res);pickle.dump(dict(LM=LM,VL=VL,sz=sz,rot=rot,pos=pos,LMS=LMS,PS=PS,SUN=SUN,isl=isl,raw=bool(SEC.get('raw'))),open(S+f'/out/scene_{Q}_{T_}.pkl','wb'));print('total',time.time()-t0)
+res['g0']=np.array([g0,g2]);np.savez(S+f'/out/bake_{Q}_{T_}.npz',**res);pickle.dump(dict(LM=LM,VL=VL,sz=sz,rot=rot,pos=pos,LMS=LMS,PS=PS,SUN=SUN,isl=isl,til=SEC.get('til'),raw=bool(SEC.get('raw'))),open(S+f'/out/scene_{Q}_{T_}.pkl','wb'));print('total',time.time()-t0)

@@ -9,10 +9,10 @@ N1,N2,N3=noise(24,1),noise(90,2),noise(10,5)
 def smp(N,x,y,s):return cv2.remap(N,((x*s*2048)%2047).astype(np.float32),((y*s*2048)%2047).astype(np.float32),1)
 G=np.ones((LMS,LMS),np.float32);D=np.zeros((LMS,LMS),np.float32)
 if sc.get('raw') and T_!='MV':   # ground of the whole neighbourhood, seen from above
-    ty=np.load(S+'/out/tipo.npy');c_=(np.arange(LMS)+.5)/LMS*500;X,Y=np.meshgrid(c_-850+500*int(T_[1]),c_-290);t=cv2.remap(ty,((X+860)*2).astype(np.float32),((Y+275)*2).astype(np.float32),0);n=smp(N1,X,Y,.03);n2=smp(N2,X,Y,.021);n3=smp(N3,X,Y,.013);n4=smp(N1,X,Y,.009)
+    ty=np.load(S+'/out/tipo.npy');tx0,ty0,tsz=sc['til'];c_=(np.arange(LMS)+.5)/LMS*tsz;X,Y=np.meshgrid(c_+tx0,c_+ty0);t=cv2.remap(ty,((X+860)*2).astype(np.float32),((Y+890)*2).astype(np.float32),0);n=smp(N1,X,Y,.03);n2=smp(N2,X,Y,.021);n3=smp(N3,X,Y,.013);n4=smp(N1,X,Y,.009)
     rd,gr=t==0,(t==2)|(t==3);G=np.where(rd,.95+.34*(n3-.5)+.3*(n-.5),np.where(gr,.96+.5*(n3-.5)+.35*(n4-.5),.97+.35*(n-.5))).astype(np.float32);G[rd&(n2>.80)]*=.78
     D=np.where(rd,.12*n3,np.where(gr,np.clip((n4*.6+n3*.6)-.62,0,1)*1.5,.25*np.clip(n2-.35,0,1))).astype(np.float32)
-    e=cv2.distanceTransform((t==0).astype(np.uint8),cv2.DIST_L2,5)*500/LMS;D+=np.where(rd,.4*np.exp(-e/.8)*(n+.2),0).astype(np.float32);G=np.clip(G,.4,1.35)
+    e=cv2.distanceTransform((t==0).astype(np.uint8),cv2.DIST_L2,5)*tsz/LMS;D+=np.where(rd,.4*np.exp(-e/.8)*(n+.2),0).astype(np.float32);G=np.clip(G,.4,1.35)
 for q,(w,h),rt,(x,y) in zip(sc['isl'],sc['sz'],sc['rot'],sc['pos']):
     k=q['kind']
     if k in('far','under','in'):continue
@@ -89,13 +89,24 @@ def add(a,ct,ty,norm=False,tgt=34962,mm=False):
 sw=lambda v:np.stack([v[:,0],v[:,2],-v[:,1]],1);i8=lambda n:np.concatenate([np.round(np.clip(n,-1,1)*127),np.zeros((len(n),1))],1).astype(np.int8);u8=lambda t:np.concatenate([np.clip(t,0,1)*255,np.full((len(t),1),255)],1).astype(np.uint8)
 meshes,nodes,mats=[],[],[];tri=0;o=0
 def parts(d):   # streets of houses in pieces of 80 m, so what is out of view is not drawn
+    if T_[0]=='M' and T_!='MV':   # ground tiles: posts, plates, wires and kerbs in squares of 150 m
+        t=d['I'].reshape(-1,3);c=((d['P'][t].mean(1)[:,:2]+[850,890])//150).astype(int);k=c[:,0]*100+c[:,1];r=[]
+        for i in np.unique(k):u,v=np.unique(t[k==i],return_inverse=True);r.append((f'~{i}',u,v.ravel().astype(np.uint32)))
+        return r
     if T_ not in 'AB':return [('',np.arange(len(d['P'])),d['I'])]
     t=d['I'].reshape(-1,3);k=np.clip((d['P'][t].mean(1)[:,1]+30)//80,0,1).astype(int);r=[]
     for i in range(2):
         q=t[k==i]
         if len(q):u,v=np.unique(q,return_inverse=True);r.append((f'~{i}',u,v.ravel().astype(np.uint32)))
     return r
-jobs=[('L',m,'',d,None) for m,d in sc['LM'].items()];o=0
+LMj=dict(sc['LM'])
+if T_ in('M3','M4'):   # open ground seen from far away: one piece per surface
+    by={}
+    for m,d in LMj.items():by.setdefault(m.split('~')[0],[]).append(d)
+    def join(l):
+        n=np.cumsum([0]+[len(d['P']) for d in l]);return {**{k:np.concatenate([d[k] for d in l]) for k in('P','N','U','T','L')},'I':np.concatenate([d['I'].ravel()+s for d,s in zip(l,n)])}
+    LMj={m:join(l) for m,l in by.items()}
+jobs=[('L',m,'',d,None) for m,d in LMj.items()];o=0
 for m,d in sc['VL'].items():
     for sfx,u,I in parts(d):jobs.append(('V',m,sfx,{**{k:d[k][u] for k in('P','N','U','T')},'I':I},o+u))
     o+=len(d['P'])
