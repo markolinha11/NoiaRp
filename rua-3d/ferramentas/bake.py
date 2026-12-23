@@ -4,10 +4,10 @@ from mathutils import Matrix
 from geo import *
 S=sys.argv[1];Q=sys.argv[2] if len(sys.argv)>2 else 'draft'
 T_=sys.argv[3]
-LMS,INDS,NS,NI={'A':(4096,2048,18,48),'B':(3072,1536,18,48),'S':(2048,1024,18,48),'N':(2048,1024,18,48)}[T_]
+LMS,INDS,NS,NI={'A':(4096,2048,18,64),'B':(3072,1536,18,48),'S':(2048,1024,18,48),'N':(2048,1024,18,48)}[T_]
 if Q!='final':LMS//=2;INDS//=2;NS,NI=5,8
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'street.py')).read().split('def hill(y):')[1].join(['def hill(y):','']).split('\nC=')[0])
-SECT=pickle.load(open(S+'/out/geo.pkl','rb'));mean=json.load(open(S+'/out/mean.json'));t0=time.time()
+SECT,LAMPS=pickle.load(open(S+'/out/geo.pkl','rb'));mean=json.load(open(S+'/out/mean.json'));t0=time.time()
 mean.update(metal=[1,1,1],flat=[1,1,1],gloss=[1,1,1],glass=[1,1,1],leaf=[1,1,1],prop=[.35,.33,.3],fibro=[.4,.4,.4],grass=[.2,.25,.1])
 SUN=nz(V(-.6*math.cos(.30),.8*math.cos(.30),math.sin(.30)))
 # ---------- props from Poly Haven, reduced and packed in one atlas
@@ -149,18 +149,39 @@ def cloud(name,c,nn,mt):
     qv=np.stack([c-a*e-b_*e,c+a*e-b_*e,c+a*e+b_*e,c-a*e+b_*e],1).reshape(-1,3);ii=np.arange(n);qu=np.stack([np.stack([ii%PS_+a_,ii//PS_+b],1) for a_,b in((0,0),(1,0),(1,1),(0,1))],1).reshape(-1,2)/PS_
     o=obj(name,qv,(ii[:,None]*4+np.array([0,1,2,0,2,3])).ravel(),mt,None,[('lm',qu)]);return o,PS_,n
 nz_=lambda v_:v_/np.maximum(1e-9,np.linalg.norm(v_,axis=1,keepdims=True))
-GH=np.array([.12,.55,1.,1.45,1.9]);g0,g1,g2,g3=SEC['grid'];gx,gy=np.arange(g0,g1,.5),np.arange(g2,g3,.5);fx,fy=np.arange(g0,g1,.25),np.arange(g2,g3,.25)
-def grid(ax_,ay):Zg,Xg,Yg=np.meshgrid(GH,ax_,ay,indexing='ij');q=np.stack([Xg,Yg,Zg],-1).reshape(-1,3);up=np.where(np.abs(q[:,0])>3.75,.1,0);q=world(q,SEC['M'],SEC['t']);q[:,2]+=up;return q
-q=grid(gx,gy);DIR=np.array([[0,0,1],[1,0,.15],[-1,0,.15],[0,1,.15],[0,-1,.15]],float);oA,PA_,nA=cloud('PA',np.tile(q,(5,1)),nz_(np.repeat(DIR,len(q),0)),MP);oB,PB_,nB=cloud('PB',grid(fx,fy),np.tile(SUN,(len(fx)*len(fy)*5,1)),MP);print('grid',nA,nB,len(gx),len(gy),len(fx),len(fy))
-for oo in(oA,oB):
-    for a in('diffuse','glossy','transmission','shadow','volume_scatter'):setattr(oo,'visible_'+a,False)
+GH=np.array([.22,.64,1.06,1.48,1.9,3.2,4.5,5.8,7.1]);g0,g1,g2,g3=SEC['grid'];gx,gy=np.arange(g0,g1,.5),np.arange(g2,g3,.5);fx,fy=np.arange(g0,g1,.25),np.arange(g2,g3,.25)
+def grid(ax_,ay):Zg,Xg,Yg=np.meshgrid(GH,ax_,ay,indexing='ij');q=np.stack([Xg,Yg,Zg],-1).reshape(-1,3);return world(q,SEC['M'],SEC['t'])
+SO=np.array([(q+[0,0,0]) if len(q)==6 else q for k in SECT for q in k['col']['solids']],float)
+def free(P):   # sample points that are not inside a wall or a house
+    z=P[:,2]-hill(P[:,1]);ok=np.ones(len(P),bool)
+    for q in SO:
+        m=(P[:,0]>q[0])&(P[:,0]<q[1])&(P[:,1]>q[2])&(P[:,1]<q[3])&(z>q[4]);
+        if m.any():top=q[5] if q[8]==0 else q[5]-np.abs(P[m][:,int(q[6])]-q[7])*q[8];i=np.where(m)[0];ok[i[z[i]<top]]=False
+    return ok
+def bakecloud(P,N,ok,passes,ch=350000):   # small groups keep memory low
+    out=[np.zeros((len(P),3),np.float32) for _ in passes];ii=np.where(ok)[0]
+    for c in range(0,len(ii),ch):
+        j=ii[c:c+ch];o,ps,n=cloud('G',P[j],N[j],MP)
+        for a in('diffuse','glossy','transmission','shadow','volume_scatter'):setattr(o,'visible_'+a,False)
+        for k,(pre,sm,fl) in enumerate(passes):pre();out[k][j]=bake(o,ps,sm,fl,0).reshape(-1,3)[:n]
+        me=o.data;bpy.data.objects.remove(o);bpy.data.meshes.remove(me)
+    return out
 for a in('diffuse','glossy','transmission','shadow','volume_scatter'):setattr(oP,'visible_'+a,False)
 W=bpy.data.worlds.new('w');sc.world=W;W.use_nodes=True;wn=W.node_tree;bg=wn.nodes['Background'] if 'Background' in wn.nodes else wn.nodes.new('ShaderNodeBackground')
 wo=[x for x in wn.nodes if x.type=='OUTPUT_WORLD'] or [wn.nodes.new('ShaderNodeOutputWorld')];wn.links.new(bg.outputs[0],wo[0].inputs[0]);en=wn.nodes.new('ShaderNodeTexEnvironment');en.image=bpy.data.images.load(S+'/out/sky_blender.hdr');wn.links.new(en.outputs[0],bg.inputs[0])
 l=bpy.data.lights.new('s','SUN');l.angle=math.radians(.9);l.energy=math.pi;so=bpy.data.objects.new('s',l);sc.collection.objects.link(so)
 from mathutils import Vector
+LO=[]
+for x,y,z,e in LAMPS:   # house lamps
+    ld=bpy.data.lights.new('lamp','POINT');ld.energy=e*2.6;ld.color=(1,.80,.56);ld.shadow_soft_size=.12;lo_=bpy.data.objects.new('lamp',ld);lo_.location=(x,y,z+float(hill(y)));sc.collection.objects.link(lo_);LO.append(lo_)
+def sky():
+    bg.inputs[1].default_value=1;so.hide_render=True
+    for q in LO:q.hide_render=False
+def sun():
+    bg.inputs[1].default_value=0;so.hide_render=False
+    for q in LO:q.hide_render=True
 so.rotation_mode='QUATERNION';so.rotation_quaternion=Vector(SUN).to_track_quat('Z','Y')
-sc.render.bake.margin=3;sc.render.bake.use_clear=True;sc.cycles.max_bounces=4;sc.cycles.diffuse_bounces=3;sc.cycles.transparent_max_bounces=12;sc.cycles.use_adaptive_sampling=False;sc.cycles.sample_clamp_indirect=6
+sc.render.bake.margin=3;sc.render.bake.use_clear=True;sc.cycles.max_bounces=4;sc.cycles.diffuse_bounces=3;sc.cycles.transparent_max_bounces=12;sc.cycles.use_adaptive_sampling=False;sc.cycles.sample_clamp_indirect=1.5 if T_=='A' else 6
 def bake(o,size,samples,filt,margin=3):
     im=bpy.data.images.new('b',size,size,float_buffer=True,alpha=False);im.colorspace_settings.name='Non-Color'
     for m in o.data.materials:m.node_tree.nodes['BK'].image=im;m.node_tree.nodes.active=m.node_tree.nodes['BK']
@@ -169,10 +190,11 @@ def bake(o,size,samples,filt,margin=3):
 res={}
 for o,k,s2 in((oL,'L',INDS),(oP,'P',PS)):
     mg=3 if k=='L' else 0
-    bg.inputs[1].default_value=1;so.hide_render=True;res[k+'sky']=bake(o,s2,NI*(3 if k=='P' and Q=='final' else 1),{'DIRECT','INDIRECT'},mg)
-    bg.inputs[1].default_value=0;so.hide_render=False;res[k+'bounce']=bake(o,s2,NI//2,{'INDIRECT'},mg)
-bg.inputs[1].default_value=1;so.hide_render=True;res['Asky']=bake(oA,PA_,16 if Q=='draft' else 48,{'DIRECT','INDIRECT'},0)
-bg.inputs[1].default_value=0;so.hide_render=False;res['Abounce']=bake(oA,PA_,16,{'INDIRECT'},0)
+    sky();res[k+'sky']=bake(o,s2,NI*(3 if k=='P' and Q=='final' else 1),{'DIRECT','INDIRECT'},mg)
+    sun();res[k+'bounce']=bake(o,s2,NI//2,{'INDIRECT'},mg)
+q=grid(gx,gy);DIR=np.array([[0,0,1],[1,0,.15],[-1,0,.15],[0,1,.15],[0,-1,.15]],float);ok=free(q);res['Aok']=ok.reshape(len(GH),len(gx),len(gy));print('grid',len(q)*5,'free',ok.mean(),flush=True)
+res['Asky'],res['Abounce']=bakecloud(np.tile(q,(5,1)),nz_(np.repeat(DIR,len(q),0)),np.tile(ok,5),((sky,8 if Q=='draft' else 32,{'DIRECT','INDIRECT'}),(sun,4 if Q=='draft' else 12,{'INDIRECT'})))
+sun()
 # sun visibility: receiver normals forced toward the sun
 sc.cycles.max_bounces=0
 for m in(MLM,MP):
@@ -180,5 +202,5 @@ for m in(MLM,MP):
     for i in range(3):c.inputs[i].default_value=SUN[i]
     nt.links.new(c.outputs[0],nt.nodes[m['d']].inputs['Normal'])
 res['Lsun']=bake(oL,LMS,NS,{'DIRECT'})[...,0];res['Psun']=bake(oP,PS,32,{'DIRECT'},0)[...,0]
-res['Bsun']=bake(oB,PB_,16,{'DIRECT'},0)[...,0];res['gs']=np.array([len(gx),len(gy),len(fx),len(fy)])
+q=grid(fx,fy);ok=free(q);res['Bsun']=bakecloud(q,np.tile(SUN,(len(q),1)),ok,((sun,8,{'DIRECT'}),))[0][:,0];res['gs']=np.array([len(gx),len(gy),len(fx),len(fy),len(GH)])
 res['g0']=np.array([g0,g2]);np.savez(S+f'/out/bake_{Q}_{T_}.npz',**res);pickle.dump(dict(LM=LM,VL=VL,sz=sz,rot=rot,pos=pos,LMS=LMS,PS=PS,SUN=SUN,isl=isl),open(S+f'/out/scene_{Q}_{T_}.pkl','wb'));print('total',time.time()-t0)

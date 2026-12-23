@@ -9,5 +9,5 @@ export async function loadPlayer(renderer, base = './', patch = () => {}) {
   const M = { skin: { map: skin, roughness: .58 }, cloth: { map: jd, normalMap: jn, roughness: .88, side: THREE.DoubleSide }, denim: { map: dd, normalMap: dn, roughness: .9, side: THREE.DoubleSide } };
   const root = g.scene;
   root.traverse(o => { if (!o.isMesh) return; const m = new THREE.MeshStandardMaterial({ vertexColors: true, ...M[o.material.name] }); if (m.normalMap) m.normalScale.setScalar(.8); m.shadowSide = THREE.DoubleSide; patch(m); o.material = m; o.castShadow = true; o.frustumCulled = false; });
-  return { root, clips: Object.fromEntries(g.animations.map(a => [a.name, a])), speeds };
+  return { led: speeds.led, lfw: speeds.lfw, root, clips: Object.fromEntries(g.animations.map(a => [a.name, a])), speeds };
 }

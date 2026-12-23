@@ -323,6 +323,41 @@ for s,sg in(('L',1),('R',-1)):
     a_=np.array([sg*(.055 if s=='L' else .09),-1,.03 if s=='L' else -.01]);d['thigh'+s]=a_-np.stack([.026*sw+.018,z0,z0],1);d['calf'+s]=np.array([sg*.02,-1,-.05])-np.stack([.026*sw+.018,z0,z0],1);d['foot'+s]=np.tile(rest['foot'+s]*np.array([1,1,1]),(n,1))
 q,r=solve(d,n,np.tile(HD[0],(n,1)),(.35,.5));r=r.copy();r[:,0]+=.022*sw+.01;anim['idle']=(q,ground(q,r),8.)
 d=pose(2,hips=(0,8,0),chest=(4,12,0),neck=(0,4,0),head=(0,-2,0),uarmL=(.62,-.72,.45),farmL=(.25,-.35,.95),uarmR=(-.66,-.75,-.25),farmR=(-.4,-.75,.6),handL=(.2,-.2,1),handR=(-.3,-.6,.8),thighL=(.08,-.72,.70),calfL=(.02,-.85,-.55),thighR=(-.10,-.98,-.05),calfR=(-.02,-.70,-.72),footL=(.05,-.55,.8),footR=(-.05,-.95,.45));q,r=solve(d,2,np.tile(HD[0],(2,1)),(.4,.5));anim['air']=(q,ground(q,r),.5)
+# ---- climbing: hands and feet are solved onto a ledge.  Clip origin: LED below and LFW behind the ledge edge
+LED,LFW=1.97,.30
+from scipy.interpolate import PchipInterpolator as Pch
+ln_=lambda a_,b_:np.linalg.norm(HD[ix[b_]]-HD[ix[a_]])
+def ik(A,T,l1,l2,pole):   # directions of the two bones that take A to T, bending toward pole
+    v_=T-A;D_=np.linalg.norm(v_,axis=1,keepdims=True);u=v_/np.maximum(D_,1e-6);D_=np.minimum(D_,(l1+l2)*.995);c=np.clip((l1*l1+D_*D_-l2*l2)/(2*l1*D_),-1,1);w_=nz(pole-u*np.sum(pole*u,1,keepdims=True));k_=A+u*l1*c+w_*l1*np.sqrt(1-c*c);return nz(k_-A),nz(A+u*D_-k_)
+def ledge(n,hip,hpit,cpit,npit,hands,feet,hdir,fdir,curl=(.9,1.),fw=0.):
+    d=pose(n,hips=ang(np.zeros(n),hpit,np.zeros(n)),chest=ang(np.zeros(n),cpit,np.zeros(n)),neck=ang(np.zeros(n),npit,np.zeros(n)),head=ang(np.zeros(n),npit*1.0,np.zeros(n)))
+    E=np.array([0,LED,LFW]);root=hip+E;o,_=solve(d,n,root,curl);Rw,Pw=fk(o,root)
+    for s in'LR':
+        sg=1 if s=='L' else -1
+        d['uarm'+s],d['farm'+s]=ik(Pw[ix['uarm'+s]],hands[s]+E,ln_('uarm'+s,'farm'+s),ln_('farm'+s,'hand'+s),np.tile(np.array([sg*.75,-.45,-.45]),(n,1)));d['hand'+s]=hdir
+        d['thigh'+s],d['calf'+s]=ik(Pw[ix['thigh'+s]],feet[s]+E,ln_('thigh'+s,'calf'+s),ln_('calf'+s,'foot'+s),np.array([sg*1.,.3,.12])*(1-fw)+np.array([sg*.25,.25,1.])*fw);d['foot'+s]=fdir[s]
+    return solve(d,n,root,curl)
+def keys(t,ks):K_=np.array(ks,float);return Pch(K_[:,0],K_[:,1:])(t)
+n=61;w_=np.linspace(0,2*np.pi,n);c0=lambda *a_:np.tile(np.array(a_,float),(n,1))
+def hang(n,w_,hx,hz):
+    s1=np.sin(w_);o_=np.zeros(n);hip=np.stack([.012*s1,-1.05+.008*np.cos(w_),-.27+.012*np.sin(w_+1)],1)
+    fe={'L':np.stack([.10+.01*s1,o_-1.90,-.17+.02*np.sin(w_+.5)],1),'R':np.stack([-.10+.01*s1,o_-1.80,-.10+.02*np.sin(w_+2)],1)}
+    return ledge(n,hip,o_+2,o_-4,o_-9,{k:np.stack([sg*.23+hx[k],hz[k]-.035,o_-.045],1) for k,sg in(('L',1),('R',-1))},fe,c0(0,.75,.65)[:n],{k:np.tile(np.array([0,-.75,.65]),(n,1)) for k in'LR'})
+o_=np.zeros(n);q,r=hang(n,w_,{'L':o_,'R':o_},{'L':o_,'R':o_});anim['hang']=(q,r,3.)
+# sideways: each hand stays on the ledge while the body travels .32 m, then reaches again
+f_=np.linspace(0,1,n);hx={};hz={}
+for k,o2 in(('L',0.),('R',.5)):
+    g_=(f_+o2)%1;m_=g_<.65;hx[k]=np.where(m_,.10-.32*(.65/1)*(g_/.65),-.108+.208*np.clip((g_-.65)/.35,0,1));hx[k]=gaussian_filter1d(hx[k],1.2,mode='wrap');hz[k]=np.where(m_,0,.07*np.sin(np.pi*np.clip((g_-.65)/.35,0,1)))
+q,r=hang(n,w_,hx,hz);anim['shimmy']=(q,r,.8)
+n=43;T_=1.4;t=np.linspace(0,T_,n);hp=keys(t,[(0,0,-1.05,-.27),(.22,0,-.88,-.29),(.5,0,-.36,-.27),(.75,0,.04,-.20),(.95,0,.34,-.05),(1.15,0,.62,.07),(1.4,0,.9,.12)]);pt=keys(t,[(0,2,-4,-9),(.25,4,0,-12),(.5,10,12,-8),(.75,26,36,-14),(.95,34,48,-14),(1.15,20,26,-6),(1.4,2,2,0)])
+fe={'L':keys(t,[(0,.10,-1.9,-.17),(.25,.10,-1.72,-.13),(.5,.10,-1.2,-.12),(.75,.10,-.80,-.16),(.95,.10,-.38,-.20),(1.08,.10,.14,-.02),(1.2,.10,.09,.10),(1.4,.10,.075,.12)]),'R':keys(t,[(0,-.10,-1.8,-.10),(.25,-.12,-1.32,-.10),(.5,-.12,-1.12,-.12),(.68,-.16,-.45,-.16),(.85,-.16,.14,-.02),(.95,-.13,.08,.10),(1.4,-.10,.075,.12)])}
+ha={k:keys(t,[(0,sg*.23,-.035,-.045),(.55,sg*.23,-.03,-.03),(.75,sg*.23,.03,.0),(1.0,sg*.24,.05,.03),(1.15,sg*.27,.42,.12),(1.4,sg*.27,.80,.18)]) for k,sg in(('L',1),('R',-1))}
+hd_=nz(keys(t,[(0,0,.75,.65),(.5,0,.5,.8),(.8,0,-.1,1),(1.05,0,-.4,.9),(1.4,0,-1,.2)]));fd={k:nz(keys(t,[(0,0,-.75,.65),(.6,0,-.6,.75),(.95 if k=='R' else 1.12,0,-.45,.9),(1.4,0,-.45,.9)])) for k in'LR'}
+q,r=ledge(n,hp,pt[:,0],pt[:,1],pt[:,2],ha,fe,hd_,fd,(.6,.7),np.clip((t-.72)/.3,0,1)[:,None])
+qi,ri,_=anim['idle'];b_=np.clip((t-1.1)/.3,0,1);b_=b_*b_*(3-2*b_);r=r*(1-b_[:,None])+(ri[0]+np.array([0,LED,LFW+.12]))*b_[:,None]
+qt=np.tile(qi[0],(n,1,1));qt*=np.sign(np.sum(q*qt,-1,keepdims=True)+1e-9);q=q*(1-b_[:,None,None])+qt*b_[:,None,None];q/=np.linalg.norm(q,axis=-1,keepdims=True)
+for k in range(1,n):q[k]*=np.sign(np.sum(q[k]*q[k-1],-1,keepdims=True)+1e-9)
+anim['climb']=(q,r,T_)
 # ---------- glb
 buf=bytearray();bv=[];acc=[]
 def acs(a_,ct,ty,norm=False,mm=False,tg=None):
@@ -350,7 +385,7 @@ for n_,(q,r,T_) in anim.items():
     for i in range(len(BN)):sm.append(dict(input=ti,output=acs(q[:,i].astype(np.float32),5126,'VEC4'),interpolation='LINEAR'));chn.append(dict(sampler=len(sm)-1,target=dict(node=i,path='rotation')))
     sm.append(dict(input=ti,output=acs(r.astype(np.float32),5126,'VEC3'),interpolation='LINEAR'));chn.append(dict(sampler=len(sm)-1,target=dict(node=0,path='translation')));an.append(dict(name=n_,samplers=sm,channels=chn))
 j=json.dumps(dict(asset=dict(version='2.0'),scene=0,scenes=[dict(nodes=[0,len(BN)])],nodes=nodes,meshes=[dict(name='corpo',primitives=pr)],skins=[sk_],materials=mt,animations=an,accessors=acc,bufferViews=bv,buffers=[dict(byteLength=len(buf))])).encode();j+=b' '*(-len(j)%4);buf+=b'\0'*(-len(buf)%4)
-open(OUT+'/personagem.glb','wb').write(struct.pack('<III',0x46546C67,2,28+len(j)+len(buf))+struct.pack('<II',len(j),0x4E4F534A)+j+struct.pack('<II',len(buf),0x004E4942)+buf);json.dump(dict(walk=sp1,run=sp2),open(OUT+'/personagem.json','w'));print('tris',tot,{k:sum(len(x_) for x_ in p[5]) for k,p in parts.items()},len(buf)//1024,'KB')
+open(OUT+'/personagem.glb','wb').write(struct.pack('<III',0x46546C67,2,28+len(j)+len(buf))+struct.pack('<II',len(j),0x4E4F534A)+j+struct.pack('<II',len(buf),0x004E4942)+buf);json.dump(dict(walk=sp1,run=sp2,led=LED,lfw=LFW),open(OUT+'/personagem.json','w'));print('tris',tot,{k:sum(len(x_) for x_ in p[5]) for k,p in parts.items()},len(buf)//1024,'KB')
 for n_,src,tl in(('jersey','cotton_jersey',1),('denim','denim_fabric',1)):
     c=cv2.imread(f'{S}/dl/tex/{src}_diff.jpg').astype(np.float32);g_=c.mean(2);g_=g_/g_.mean()
     if n_=='jersey':o=np.dstack([np.clip(g_*225,0,255)]*3)

@@ -11,10 +11,26 @@ C=dict(bege='#d8c6a6',areia='#cbb89a',branco='#ece8de',gelo='#dedbd2',terra='#b9
 C={k:srgb(v) for k,v in C.items()}
 def F(s,y0):  # local frame of a lot: u along street, v into the lot, z up
     return lambda u,v,z=0.:V(s*(WL+v),y0+u,z)
+SOL=[];ST=dict(no=0,open=0);KIND={}
+def sol(s,y0,u0,u1,v0,v1,z0,z1,*g):
+    if not ST['no']:a,b=sorted((s*(WL+v0),s*(WL+v1)));SOL.append([a,b,y0+min(u0,u1),y0+max(u0,u1),z0,z1,*g])
+class Keep:   # extra pieces must not disturb the random stream of the approved street
+    def __enter__(k):k.s=R.bit_generator.state
+    def __exit__(k,*a):R.bit_generator.state=k.s
+def split(a0,a1,z0,z1,holes):   # solid parts of a wall with openings
+    o=[];u=a0
+    for a,b,c,e in sorted(holes):
+        if a>u:o.append((u,a,z0,z1))
+        if c>z0+.02:o.append((a,b,z0,c))
+        if e<z1-.02:o.append((a,b,e,z1))
+        u=b
+    if u<a1:o.append((u,a1,z0,z1))
+    return o
 def light_dens(y): return 1. if y<28 else .62 if y<55 else .34 if y<90 else .2
 
 def wall(s,y0,u0,u1,v,z0,z1,mat,tint,holes=(),th=.15,d=1.,back=True,reveal=True,cap=None):
     p=F(s,y0);n=-s*X
+    for a,b,c,e in split(u0,u1,z0,z1,holes) if ST['open'] else ((u0,u1,z0,z1),):sol(s,y0,a,b,v,v+th,c,e+(.05 if cap is not None and e==z1 else 0))
     H=[(a-u0,b-u0,c-z0,e-z0) for a,b,c,e in holes]
     g.plane(p(u0,v,z0),Y,Z,u1-u0,z1-z0,n,mat,tint,H,d)
     if back:g.plane(p(u0,v+th,z0),Y,Z,u1-u0,z1-z0,-n,mat,tint,H,d*.4)
@@ -28,9 +44,9 @@ def wall(s,y0,u0,u1,v,z0,z1,mat,tint,holes=(),th=.15,d=1.,back=True,reveal=True,
         for a,b,c,e in holes:
             if e>=z1-.01: cs=[q for k0,k1 in cs for q in((k0,min(a,k1)),(max(b,k0),k1)) if q[1]-q[0]>.02]
         for a,b in cs:g.lbox(p(a,v-.03,z1),p(b,v+th+.03,z1+.05),'concrete',cap,dens=d*.6,f='xXyYZz')
-def window(s,y0,a,b,c,e,v,col,bars=False,panes=2,lit=False):
+def window(s,y0,a,b,c,e,v,col,bars=False,panes=2,lit=False,glass=True):
     p=F(s,y0);r=v+.09
-    g.box(p(a,r+.03,c),p(b,r+.035,e),'glass',(.02,.025,.03) if not lit else (.9,.5,.2),f='x' if s>0 else 'X')
+    if glass:g.box(p(a,r+.03,c),p(b,r+.035,e),'glass',(.02,.025,.03) if not lit else (.9,.5,.2),f='x' if s>0 else 'X')
     w=.045
     for q in(((a,c),(b,c+w)),((a,e-w),(b,e)),((a,c),(a+w,e)),((b-w,c),(b,e))): g.box(p(q[0][0],r-.02,q[0][1]),p(q[1][0],r+.03,q[1][1]),'metal',col)
     for i in range(1,panes): u=a+(b-a)*i/panes;g.box(p(u-.03,r-.01,c),p(u+.03,r+.03,e),'metal',col)
@@ -40,7 +56,8 @@ def window(s,y0,a,b,c,e,v,col,bars=False,panes=2,lit=False):
         for i in range(1,n):u=a+(b-a)*i/n;g.box(p(u-.007,v-.01,c),p(u+.007,v+.004,e),'metal',col,f='xXyY')
         for zz in(c+.2,(c+e)/2,e-.2):g.box(p(a,v-.014,zz-.012),p(b,v-.004,zz+.012),'metal',col)
 def gate(s,y0,a,b,h,kind,col,v=.05,z0=.03,seg=.7):
-    p=F(s,y0);fr=.06;f1='xXyYzZ'
+    p=F(s,y0);fr=.06;f1='xXyYzZ';sol(s,y0,a,b,v-.02,v+.14,z0,h)
+    if kind!='bars':g.box(p(a,v+.131,z0),p(b,v+.15,h-.03),'metal',tuple(c*.8 for c in col),f=('X' if s>0 else 'x')+'Z',seg=1.2)
     leaves=max(1,round((b-a)/2.0)) if kind!='bars' else 2
     for i in range(leaves+1):
         u=a+(b-a)*i/leaves;q=.5 if 0<i<leaves else 0;g.box(p(u-fr*q-(fr if i==leaves else 0),v-.01,z0),p(u+fr*(1-q)-(fr if i==leaves else 0),v+.05,h),'metal',col,seg=1.2)
@@ -77,7 +94,7 @@ def ramp(s,y0,a,b):  # driveway wedge + concrete apron
 def meter(s,y0,u,v=0.,h=1.0):
     p=F(s,y0);g.box(p(u,v-.035,h),p(u+.32,v,h+.46),'metal',(.52,.53,.54));g.box(p(u+.07,v-.04,h+.2),p(u+.25,v-.034,h+.36),'glass',(.03,.04,.04));g.box(p(u-.0,v-.045,h+.46),p(u+.32,v,h+.48),'metal',(.4,.41,.42))
 def tank(c,z,r=.62,h=.85,col=(.09,.24,.5)):
-    c=V(*c,z);g.lathe(c,Z,[(r*.86,0),(r*.9,.05),(r*.94,h*.5),(r*.98,h*.5+.02),(r*1.0,h),(r*1.08,h+.01),(r*1.08,h+.06),(r*.9,h+.13),(r*.4,h+.2),(0,h+.21)],'gloss',col,18)
+    c=V(*c,z);SOL.append([c[0]-r*.85,c[0]+r*.85,c[1]-r*.85,c[1]+r*.85,z,z+h+.15]);g.lathe(c,Z,[(r*.86,0),(r*.9,.05),(r*.94,h*.5),(r*.98,h*.5+.02),(r*1.0,h),(r*1.08,h+.01),(r*1.08,h+.06),(r*.9,h+.13),(r*.4,h+.2),(0,h+.21)],'gloss',col,18)
 def fence_wires(s,y0,u0,u1,z,v=.07):
     p=F(s,y0);n=max(2,int((u1-u0)/2.4)+1)
     for i in range(n):u=u0+.1+(u1-u0-.2)*i/(n-1);g.box(p(u-.008,v,z),p(u+.008,v+.016,z+.62),'metal',(.55,.55,.55),f='xXyY')
@@ -85,7 +102,7 @@ def fence_wires(s,y0,u0,u1,z,v=.07):
 def aircon(s,y0,u,v,z):g.ph.append(('exterior_aircon_unit','exterior_aircon_unit',F(s,y0)(u,v-.22,z),(-math.pi/2 if s>0 else math.pi/2)+(0),.9))
 def gable(s,y0,u0,u1,v0,v1,z,rise,ov=.55,tint=(1,1,1),d=1.,wallmat=None,wt=None):
     """ridge parallel to street"""
-    p=F(s,y0);vm=(v0+v1)/2;L=math.hypot(vm-v0,rise);k=(L+ov)/L
+    p=F(s,y0);vm=(v0+v1)/2;L=math.hypot(vm-v0,rise);k=(L+ov)/L;sol(s,y0,u0-.35,u1+.35,vm+(v0-vm)*k,vm+(v1-vm)*k,z-.3,z+rise+.05,0,s*(WL+vm),rise/(vm-v0))
     for sd,ve in((-1,v0),(1,v1)):
         e=p(u0-.35,vm+(ve-vm)*k,z+rise-rise*k);r=p(u0-.35,vm,z+rise);b=(r-e);ln=np.linalg.norm(b);b/=ln;n=nz(np.cross(Y,b));n=n if n[2]>0 else -n
         g.plane(e,Y,b,u1-u0+.7,ln,n,'roof',tint,dens=d,kind='top')
@@ -105,8 +122,15 @@ def gable(s,y0,u0,u1,v0,v1,z,rise,ov=.55,tint=(1,1,1),d=1.,wallmat=None,wt=None)
     if wallmat:
         for u,nn in((u0,-Y),(u1,Y)):g.poly([p(u,v0,z),p(u,v1,z),p(u,vm,z+rise)],wallmat,wt,hint=nn)
 def body(s,y0,u0,u1,v0,v1,z1,mat,tint,holes,d,win=(.75,.75,.74),slab=True,z0=.1,bars=False,cap=(.72,.7,.66),panes=2,sidemat=None,roofmat='cement'):
-    p=F(s,y0)
-    wall(s,y0,u0,u1,v0,z0,z1,mat,tint,holes,.15,d,back=False)
+    p=F(s,y0);ST['no']+=1
+    wall(s,y0,u0,u1,v0,z0,z1,mat,tint,holes,.15,d,back=False);ST['no']-=1
+    sol(s,y0,u0,u1,v0,v1,z0,z1-(.3 if slab else 0))
+    if slab:
+        for a,b,c,e in((u0,u1,v0,v0+.15),(u0,u1,v1-.15,v1),(u0,u0+.15,v0,v1),(u1-.15,u1,v0,v1)):sol(s,y0,a,b,c,e,z1-.32,z1+.05)
+        with Keep():
+            for a,b,h in((v0+.15,Y,0),):pass
+            iv=lambda o,ax,w,nn:g.plane(o,ax,Z,w,.3,nn,mat,tint,dens=d*.3)
+            iv(p(u0,v0+.15,z1-.3),Y,u1-u0,s*X);iv(p(u0,v1-.15,z1-.3),Y,u1-u0,-s*X);iv(p(u0+.15,v0,z1-.3),s*X,v1-v0,Y);iv(p(u1-.15,v0,z1-.3),s*X,v1-v0,-Y)
     for a,b,c,e in holes:window(s,y0,a,b,c,e,v0,win,bars,panes) if c>.5 else door(s,y0,a,b,c,e,v0)
     sm=sidemat or mat
     g.plane(p(u0,v0,z0),s*X,Z,v1-v0,z1-z0,-Y,sm,tint,dens=d*.7);g.plane(p(u1,v0,z0),s*X,Z,v1-v0,z1-z0,Y,sm,tint,dens=d*.7);g.plane(p(u0,v1,z0),Y,Z,u1-u0,z1-z0,s*X,sm,tint,dens=d*.2)
@@ -118,7 +142,7 @@ def door(s,y0,a,b,c,e,v,col=(.23,.12,.065)):
     for zz in(.25,.9,1.5):g.box(p(a+.12,v+.065,c+zz),p(b-.12,v+.08,c+min(zz+.5,e-c-.1)),'wood',tuple(q*1.2 for q in col))
 def number(s,y0,u,z,txt,v=0.):g.ph.append(('#txt',txt,F(s,y0)(u,v-.012,z),s,.17))
 def slabcover(s,y0,u0,u1,v0,v1,z,tint,d):
-    p=F(s,y0);g.lbox(p(u0,v0,z),p(u1,v1,z+.16),'concrete',tint,dens=d*.7,f='xXyYZz')
+    p=F(s,y0);sol(s,y0,u0,u1,v0,v1,z,z+.16);g.lbox(p(u0,v0,z),p(u1,v1,z+.16),'concrete',tint,dens=d*.7,f='xXyYZz')
 def yard(s,y0,d,mat='cement',t=(.62,.6,.57)):g.plane(F(s,y0)(0,0,.1),Y,s*X,10,7,Z,mat,t,dens=d*.4,kind='top')
 
 # ================= HOUSES =================
@@ -139,12 +163,13 @@ def h_muro(s,y0,col,gcol,hw=2.75,gk='slat',gu=(5.2,9.2),ped=(3.9,4.8),bc=None,bh
     bc=bc or col
     body(s,y0,bu[0],bu[1],3.6,13,bh,'plaster',bc,[(bu[0]+.9,bu[0]+2.5,1.2,2.3),(bu[0]+3.2,bu[0]+4.1,.1,2.2)],d)
     if upper: # taller volume, common 'platibanda' composition
-        a,b,h,c=upper;body(s,y0,a,b,3.1,8.5,h,'plaster',c,[],d)
-    if tk:tank(p(bu[0]+2.2,8,0)[:2],bh-.3+.35);g.lbox(p(bu[0]+1.4,7.2,bh-.4),p(bu[0]+3,8.8,bh+.05),'concrete',(.6,.58,.55),dens=.3)
+        a,b,h,c=upper;body(s,y0,a-.02,b,3.1,8.5,h,'plaster',c,[],d)
+    if tk:sol(s,y0,bu[0]+1.4,bu[0]+3,7.2,8.8,bh-.4,bh+.05);tank(p(bu[0]+2.2,8,0)[:2],bh-.3+.35);g.lbox(p(bu[0]+1.4,7.2,bh-.4),p(bu[0]+3,8.8,bh+.05),'concrete',(.6,.58,.55),dens=.3)
     if ef:fence_wires(s,y0,0,gu[0] if gu[0]>3 else 10,hw+.05)
 def h_colonial(s,y0,col,gcol,num=''):
     d=light_dens(y0);p=F(s,y0);gu=(6.3,9.6);lot(s,y0,[gu,(4.7,5.6)]);yard(s,y0,d,'floor',(.75,.6,.5))
     for a,b in((0,4.7),(5.6,6.3),(9.6,10)):wall(s,y0,a,b,0,.1,1.0 if b-a>1 else 2.3,'plaster',col,[],.16,d,cap=(.75,.72,.66))
+    sol(s,y0,0,4.7,0,.16,.1,2.28)
     for u in(.0,2.3,4.45):g.lbox(p(u,-.02,1.0),p(u+.25,.18,2.3),'plaster',col,dens=d*.7)
     for a,b in((.25,2.3),(2.55,4.45)):
         for zz in(1.1,2.1):g.box(p(a,.06,zz),p(b,.09,zz+.035),'metal',gcol)
@@ -153,10 +178,11 @@ def h_colonial(s,y0,col,gcol,num=''):
             u=a+(b-a)*i/n;g.box(p(u-.009,.065,1.04),p(u+.009,.083,2.22),'metal',gcol,f='xXyY');g.lathe(p(u,.074,2.22),Z,[(.018,0),(0,.07)],'metal',gcol,4)
     gate(s,y0,*gu,2.2,'bars',gcol);gate(s,y0,4.7,5.6,2.2,'bars',gcol);meter(s,y0,2.33,-.02,1.2);number(s,y0,.5,.62,num)
     body(s,y0,.4,6.1,4.6,12.5,3.0,'plaster',col,[(1.,2.7,1.05,2.25),(3.6,4.5,.1,2.2)],d,slab=False,bars=True,win=(.8,.8,.78))
-    wall(s,y0,6.1,9.8,8.5,.1,3.0,'plaster',col,[(7,7.9,.1,2.2)],.15,d,back=False);door(s,y0,7,7.9,.1,2.2,8.5)
+    wall(s,y0,6.1,9.8,8.5,.1,3.0,'plaster',col,[(7,7.9,.1,2.2)],.15,d,back=False);door(s,y0,7,7.9,.1,2.2,8.5);sol(s,y0,9.72,9.88,4.6,12.6,.1,3.)
+    with Keep():g.plane(p(6.1,8.66,.1),Y,Z,3.7,2.9,s*X,'plaster',col,[(.9,1.8,0,2.1)],d*.3)
     g.plane(p(9.8,4.6,.1),s*X,Z,8,2.9,Y,'plaster',col,dens=d*.5);g.plane(p(9.8,4.6,.1),s*X,Z,8,2.9,-Y,'plaster',col,dens=d*.3)
     gable(s,y0,.4,9.8,2.6,12.6,2.95,1.75,tint=(1,.92,.85),d=d,wallmat='plaster',wt=col)
-    for u in(.6,3.1,6.1,9.55):g.lbox(p(u,2.7,.1),p(u+.22,2.92,2.9),'plaster',(.85,.8,.7),f='xXyY',dens=d*.7)
+    for u in(.6,3.1,6.1,9.55):sol(s,y0,u,u+.22,2.7,2.92,.1,2.9);g.lbox(p(u,2.7,.1),p(u+.22,2.92,2.9),'plaster',(.85,.8,.7),f='xXyY',dens=d*.7)
     g.box(p(.4,2.7,2.72),p(9.8,2.9,2.92),'wood',(.45,.3,.19),seg=1.5)
     # parabolic dish
     c=p(8.2,6.2,4.3);g.tube([c,c+V(0,0,1.)],.025,'metal',(.5,.5,.5),6);n=nz(V(-.3,.7,.8));g.lathe(c+V(0,0,1.0),n,[(0,0),(.25,.02),(.5,.08),(.72,.17)],'metal',(.55,.55,.53),16);g.lathe(c+V(0,0,1.0)-n*.01,-n,[(0,0),(.25,-.02),(.5,-.08),(.72,-.17)],'metal',(.4,.4,.4),16)
@@ -169,20 +195,26 @@ def h_sobrado(s,y0,col,col2,gcol,num='',facade=True):
     body(s,y0,.2,9.8,3.4,12,6.6,'plaster',col,[(1.1,3.,4.1,5.4),(5.6,8.4,3.3,5.45)],d,panes=4,win=(.08,.08,.08))
     # balcony slab with glass guard, pillars
     slabcover(s,y0,4.4,9.8,.9,3.4,2.95,(.75,.73,.7),d)
-    for u in(4.5,9.55):g.lbox(p(u,1.,.1),p(u+.2,1.2,2.95),'plaster',col2,f='xXyY',dens=d*.6)
+    sol(s,y0,4.45,9.8,.94,1.02,3.1,4.13);sol(s,y0,3.4,4.5,3.15,3.42,3.,7.1)
+    for u in(4.5,9.55):sol(s,y0,u,u+.2,1.,1.2,.1,2.95);g.lbox(p(u,1.,.1),p(u+.2,1.2,2.95),'plaster',col2,f='xXyY',dens=d*.6)
     for u in np.arange(4.5,9.85,1.05):g.box(p(u-.02,.96,3.1),p(u+.02,1.,4.1),'metal',(.6,.6,.6))
     g.box(p(4.45,.94,4.08),p(9.8,1.02,4.13),'metal',(.6,.6,.6),seg=1)
     for k in range(5):g.box(p(4.45,.97,3.25+k*.16),p(9.8,.985,3.265+k*.16),'metal',(.6,.6,.6),seg=1.5)
     g.lbox(p(3.4,3.15,3.),p(4.5,3.42,7.1),'facade',(1,.95,.88),dens=d);tank(p(7,8,0)[:2],6.7,.7,.95);aircon(s,y0,1.6,3.4,3.35)
 def h_obra(s,y0,num=''):  # unfinished two-storey block house
     d=light_dens(y0);p=F(s,y0);B=(1,.86,.76);K=(.6,.58,.55);lot(s,y0,[(6.2,9.4)],(.62,.55,.47));yard(s,y0,d,'dirt',(1,.95,.9))
-    v0=2.6
+    v0=2.6;ST['open']=1;sol(s,y0,0,6.15,0,.06,.05,2.1)
     for z0,z1,H in((.1,3.0,[(1.4,2.9,1.2,2.3),(4.4,5.3,.1,2.2),(6.3,9.2,.1,2.5)]),(3.25,6.0,[(1.4,2.9,4.3,5.4),(4.2,7.,3.25,5.5)])):
         wall(s,y0,.2,9.8,v0,z0,z1,'brick',B,H,.17,d);
         for sd,nn in((.2,-Y),(9.8,Y)):g.plane(p(sd,v0,z0),s*X,Z,8,z1-z0,nn,'brick',B,dens=d*.7)
         g.plane(p(.2,v0+3.2,z0),Y,Z,9.6,z1-z0,-s*X,'brick',tuple(c*.7 for c in B),dens=.4)
+        sol(s,y0,.1,.22,v0,v0+8,z0,z1);sol(s,y0,9.78,9.9,v0,v0+8,z0,z1);sol(s,y0,.2,9.8,v0+3.2,v0+3.3,z0,z1)
+        with Keep():
+            for u_,nn in((.21,Y),(9.79,-Y)):g.plane(p(u_,v0,z0),s*X,Z,8,z1-z0,nn,'brick',tuple(c*.85 for c in B),dens=d*.35)
+            g.plane(p(.2,v0+3.31,z0),Y,Z,9.6,z1-z0,s*X,'brick',tuple(c*.85 for c in B),dens=d*.3)
         for a,b,c,e in H:g.box(p(a-.25,v0-.012,e),p(b+.25,v0+.18,e+.2),'concrete',K)
-    for z in(3.,6.):g.lbox(p(.1,v0-.25 if z>4 else v0-1.,z),p(9.9,v0+8,z+.25),'concrete',K,f='xXyYZz',dens=d*.7)
+    ST['open']=0
+    for z in(3.,6.):sol(s,y0,.1,9.9,v0-(.25 if z>4 else 1.),v0+8,z,z+.25);g.lbox(p(.1,v0-.25 if z>4 else v0-1.,z),p(9.9,v0+8,z+.25),'concrete',K,f='xXyYZz',dens=d*.7)
     for u in(.18,3.4,7.4,9.6):
         g.lbox(p(u,v0-.03,.1),p(u+.22,v0+.2,6.),'concrete',K,dens=d*.6,f='xXyY')
         for a,b in((.05,.05),(.17,.05),(.05,.15),(.17,.15)):g.tube([p(u+a,v0+b,6.2),p(u+a+R.normal(0,.03),v0+b+R.normal(0,.03),7.1+R.uniform(-.1,.1))],.007,'metal',(.22,.1,.05),4)
@@ -199,16 +231,18 @@ def h_obra(s,y0,num=''):  # unfinished two-storey block house
     for u in(0.,2.,4.1,6.1):g.box(p(u,.05,.05),p(u+.08,.13,2.3),'wood',(.4,.3,.22))
     number(s,y0,2.2,1.65,num)
 def h_vazio(s,y0):
-    d=light_dens(y0);p=F(s,y0);lot(s,y0,[],(.6,.52,.44),'dirt');g.plane(p(0,0,.12),Y,s*X,10,16,Z,'dirt',(1,.92,.86),dens=d*.5,kind='top')
+    KIND[(s,y0)]=2;d=light_dens(y0);p=F(s,y0);lot(s,y0,[],(.6,.52,.44),'dirt');g.plane(p(0,0,.12),Y,s*X,10,16,Z,'dirt',(1,.92,.86),dens=d*.5,kind='top')
     wall(s,y0,0,3.4,0,.1,.75,'brick',(1,.86,.76),[],.14,d)
     wall(s,y0,0,10,16,.1,2.4,'brick',(1,.86,.76),[],.14,.3)
     for i in range(130):
         u,v=R.uniform(.2,9.8),R.uniform(-.1,1)**1*12;tuft(p(u,v,.12),R.uniform(.35,1.15),4 if R.random()<.45 else 5)
     for i in range(6):shrub(p(R.uniform(1,9),R.uniform(2,9),.1),R.uniform(.7,1.3),1)
-def h_frente(s,y0,col,gcol,num='',conc=False,tk='caixa'):  # built up to the street line, garage + slab
+def h_frente(s,y0,col,gcol,num='',conc=False,tk='caixa',casa=False):  # built up to the street line, garage + slab
     d=light_dens(y0);p=F(s,y0);gu=(4.8,9.4);lot(s,y0,[gu,(.6,1.5)]);m='concrete' if conc else 'plaster'
-    wall(s,y0,0,10,0,.1,3.45,m,col,[(*gu,.1,2.7),(.6,1.5,.1,2.3),(2.4,4.,1.3,2.35)],.2,d,back=False)
-    gate(s,y0,*gu,2.7,'lambril',gcol,.1);door(s,y0,.6,1.5,.1,2.3,0,(.35,.36,.37));window(s,y0,2.4,4.,1.3,2.35,0,(.75,.75,.74),True)
+    ST['open']=casa;KIND[(s,y0)]=1;wall(s,y0,0,10,0,.1,3.45,m,col,[(*gu,.1,2.7),(.6,1.5,.1,2.3),(2.4,4.,1.3,2.35)],.2,d,back=False);ST['open']=0
+    sol(s,y0,0,10,-.12,13,3.2 if casa else .1,3.6);sol(s,y0,3,6,3,6,3.6,5.1)
+    with Keep():g.plane(p(0,13,.1),Y,Z,10,3.35,s*X,m,col,[(2.7,4.6,0,2.3)] if casa else [],d*.3)
+    gate(s,y0,*gu,2.7,'lambril',gcol,.1);casa or door(s,y0,.6,1.5,.1,2.3,0,(.35,.36,.37));window(s,y0,2.4,4.,1.3,2.35,0,(.75,.75,.74),True,glass=not casa)
     for u,nn in((0,-Y),(10,Y)):g.plane(p(u,0,.1),s*X,Z,13,3.35,nn,m,col,dens=d*.7)
     g.lbox(p(-.0,-.12,3.45),p(10,13,3.6),'concrete',(.62,.6,.56),dens=d*.5,f='xXyYZz')
     g.lbox(p(3.,3.,3.6),p(6.,6.,5.1),m,col,dens=d*.6);tank(p(4.5,4.5,0)[:2],5.1,.75,1.,(.72,.75,.78));meter(s,y0,1.75,0,1.05);number(s,y0,1.7,1.95,num)
@@ -219,6 +253,72 @@ def h_frente(s,y0,col,gcol,num='',conc=False,tk='caixa'):  # built up to the str
     for c in((.35,.35,.36),(.02,.04,.12),(.2,.02,.02),(.24,.17,.05),(.35,.35,.36),(.05,.1,.07)):
         w=R.uniform(.4,.7);h=R.uniform(.45,.8);zz=5.2-.1;P=[p(u,6.5,zz),p(u+w,6.5,zz),p(u+w*.94,6.56,zz-h),p(u+w*.05,6.54,zz-h*.97)]
         g.poly(P,'flat',c,hint=-s*X);g.poly(P,'flat',tuple(q*.7 for q in c),hint=s*X);u+=w+R.uniform(.15,.5)
+
+LAMPS=[];HOME={}
+# ================= THE CHARACTER'S HOUSE (inside of lot 115) =================
+def wallv(s,y0,v0,v1,u,z0,z1,mat,tint,holes=(),th=.12,d=.8):   # inner wall going into the lot
+    p=F(s,y0);H=[(a-v0,b-v0,c-z0,e-z0) for a,b,c,e in holes]
+    for a,b,c,e in split(v0,v1,z0,z1,holes):sol(s,y0,u,u+th,a,b,c,e)
+    g.plane(p(u,v0,z0),s*X,Z,v1-v0,z1-z0,-Y,mat,tint,H,d);g.plane(p(u+th,v0,z0),s*X,Z,v1-v0,z1-z0,Y,mat,tint,H,d)
+    for a,b,c,e in holes:
+        for o,ax,ln,nn in((p(u,a,c),Z,e-c,s*X),(p(u,b,c),Z,e-c,-s*X),(p(u,a,e),s*X,b-a,-Z)):g.plane(o,ax,Y,ln,th,nn,mat,tint,dens=d*.6)
+def casa_dentro(s,y0):
+    p=F(s,y0);d=.8;H=3.2;cr=srgb('#e6dcc4');az=srgb('#9fbfc4');vd=srgb('#b9c9a6');br=srgb('#e9e7e0');W=(.32,.17,.08);W2=(.5,.33,.19)
+    def fb(u0,u1,v0,v1,z0,z1,mat,col,solid=True,seg=.35):
+        g.box(p(u0,v0,z0),p(u1,v1,z1),mat,col,seg=seg)
+        if solid:sol(s,y0,u0,u1,v0,v1,z0,z1)
+    g.plane(p(.0,.0,.112),Y,s*X,10,13.,Z,'floor',(.95,.86,.74),dens=d,kind='top');g.plane(p(.1,.1,H),Y,s*X,9.8,12.9,-Z,'plaster',br,dens=.35,kind='under')
+    # shell seen from inside; colours per room
+    fh=[(.6,1.5,.1,2.3),(2.4,4.,1.3,2.35)]
+    g.plane(p(.15,.2,.1),Y,Z,4.6,H-.1,s*X,'plaster',cr,[(a-.15,b-.15,c-.1,e-.1) for a,b,c,e in fh],d);g.plane(p(4.75,.2,.1),Y,Z,5.1,H-.1,s*X,'plaster',br,[(.05,4.65,0,2.6)],d*.6)
+    for v0,v1,c in((.2,5.05,cr),(5.05,8.65,vd),(8.65,13,br)):g.plane(p(.15,v0,.1),s*X,Z,v1-v0,H-.1,Y,'plaster',c,dens=d)
+    for v0,v1,c in((.2,5.05,br),(5.05,9.65,az)):g.plane(p(9.85,v0,.1),s*X,Z,v1-v0,H-.1,-Y,'plaster',c,dens=d*.8)
+    sol(s,y0,0,.15,0,13,0,3.3);sol(s,y0,9.85,10,0,13,0,3.3);sol(s,y0,.15,2.5,11,13,0,3.3);sol(s,y0,4.82,9.85,9.6,13,0,3.3)
+    ST['open']=1
+    wall(s,y0,.15,4.75,5.,.1,H,'plaster',cr,[(1.4,2.9,.1,2.35)],.12,d);wall(s,y0,4.75,9.85,5.,.1,H,'plaster',br,[],.12,d*.8)
+    wall(s,y0,.15,4.75,8.6,.1,H,'plaster',vd,[(.9,1.7,.1,2.2),(3.,3.9,.1,2.2)],.12,d);wall(s,y0,.15,2.55,11,.1,H,'plaster',br,[],.12,d*.6);wall(s,y0,4.75,9.85,9.6,.1,H,'plaster',az,[],.12,d*.8)
+    ST['open']=0
+    wallv(s,y0,.2,5.,4.7,.1,H,'plaster',cr,[(3.5,4.4,.1,2.2)]);wallv(s,y0,5.12,13,4.7,.1,H,'plaster',az,[(6.9,7.8,.1,2.2)]);wallv(s,y0,8.72,13,2.5,.1,H,'plaster',br)
+    for a,b,v,e in((1.4,2.9,5.,2.35),(.9,1.7,8.6,2.2),(3.,3.9,8.6,2.2)):   # door frames
+        for q in((a,a+.05,.1,e),(b-.05,b,.1,e),(a,b,e-.05,e)):g.box(p(q[0],v-.02,q[2]),p(q[1],v+.14,q[3]),'wood',W2,seg=1)
+    # living room
+    so_=(.17,.035,.03)
+    fb(2.45,4.45,.5,1.35,.1,.5,'flat',so_);fb(2.45,4.45,.32,.56,.1,.98,'flat',so_);fb(2.25,2.47,.32,1.35,.1,.7,'flat',(.14,.03,.025));fb(4.43,4.65,.32,1.35,.1,.7,'flat',(.14,.03,.025))
+    for u in(2.52,3.47):g.box(p(u,.6,.5),p(u+.9,1.33,.61),'flat',(.22,.05,.04),seg=.3)
+    g.box(p(3.,.58,.6),p(3.42,.74,.98),'flat',(.6,.42,.12),seg=.3)
+    fb(3.1,4.6,4.55,4.98,.1,.58,'wood',W);g.box(p(3.18,4.72,.74),p(4.5,4.78,1.5),'gloss',(.015,.015,.017),seg=.4);g.box(p(3.21,4.715,.77),p(4.47,4.719,1.47),'glass',(.02,.03,.045),seg=.4);g.box(p(3.7,4.7,.58),p(4.,4.84,.75),'flat',(.02,.02,.02))
+    g.box(p(2.35,1.75,.113),p(4.35,3.95,.123),'flat',(.28,.05,.04),seg=.35)
+    for k in range(5):g.box(p(2.5+k*.38,1.85,.1235),p(2.62+k*.38,3.85,.1245),'flat',(.55,.42,.2),f='Z',seg=.4)
+    fb(2.95,3.75,2.45,3.05,.46,.5,'wood',W2);[g.box(p(u,v,.12),p(u+.05,v+.05,.46),'wood',W2) for u in(3.,3.65) for v in(2.5,2.95)]
+    g.lathe(p(3.35,2.75,.5),Z,[(.0,0),(.05,0),(.075,.1),(.05,.2),(.06,.24)],'gloss',(.1,.25,.4),12)
+    def quadro(u,v,z,w,h,cs):   # pictures on the side wall
+        g.box(p(u,v,z),p(u+.03,v+w,z+h),'wood',W);n=len(cs)
+        for i,c in enumerate(cs):g.box(p(u+.031,v+.05,z+.05+(h-.1)*i/n),p(u+.034,v+w-.05,z+.05+(h-.1)*(i+1)/n),'flat',c)
+    quadro(.152,2.2,1.35,.95,.65,((.05,.16,.06),(.12,.25,.3),(.65,.38,.15),(.35,.45,.6)));quadro(.152,3.5,1.45,.45,.55,((.5,.42,.3),(.25,.1,.06)))
+    fb(.17,.55,2.1,3.6,.1,.85,'wood',W2);g.lathe(p(.36,2.4,.85),Z,[(0,0),(.09,0),(.11,.12),(.07,.2)],'gloss',(.5,.16,.05),12);g.ph.append(('potted_plant_02','*',p(.5,4.55,.112),.3,1.))
+    # kitchen
+    fb(.15,.74,5.3,7.45,.1,.93,'metal',(.62,.61,.58));g.box(p(.15,5.28,.93),p(.77,7.45,.97),'gloss',(.05,.05,.055),seg=.35);g.box(p(.3,6.1,.971),p(.62,6.6,.974),'metal',(.35,.36,.37));g.tube([p(.22,6.35,.97),p(.22,6.35,1.2),p(.4,6.35,1.22),p(.42,6.35,1.14)],.014,'metal',(.6,.6,.62),8)
+    fb(.15,.76,7.5,8.12,.1,.93,'gloss',(.68,.68,.66));g.box(p(.15,7.5,.93),p(.76,8.12,.945),'metal',(.3,.31,.32));[g.lathe(p(u,v,.945),Z,[(.0,.012),(.085,.012),(.09,0)],'flat',(.02,.02,.02),14) for u in(.32,.6) for v in(7.66,7.96)];g.box(p(.762,7.58,.25),p(.768,8.04,.7),'glass',(.02,.02,.022))
+    fb(.15,.5,5.3,7.3,1.65,2.3,'wood',W2);[g.box(p(.502,5.3+k*.5,1.67),p(.506,5.31+k*.5,2.28),'flat',(.05,.03,.02)) for k in range(1,4)]
+    fb(3.98,4.66,5.2,5.88,.1,1.85,'gloss',(.72,.73,.73));g.box(p(3.975,5.2,1.3),p(3.979,5.88,1.312),'flat',(.05,.05,.05));g.box(p(3.95,5.27,.9),p(3.975,5.29,1.25),'metal',(.4,.4,.4))
+    fb(2.1,3.3,6.45,7.35,.8,.84,'wood',W2);[g.box(p(u,v,.11),p(u+.06,v+.06,.8),'wood',W2,seg=.5) for u in(2.15,3.19) for v in(6.5,7.24)];sol(s,y0,2.15,3.25,6.5,7.3,.1,.84)
+    g.ph+=[('plastic_monobloc_chair_01','plastic_monobloc_chair_01',p(1.75,6.9,.112),math.pi*1.02,1),('plastic_monobloc_chair_01','plastic_monobloc_chair_01',p(2.7,7.85,.112),1.6 if s>0 else -1.6,1)]
+    sol(s,y0,1.5,2.,6.65,7.15,.1,.85);sol(s,y0,2.45,2.95,7.6,8.1,.1,.85)
+    # bedroom
+    fb(7.6,9.75,6.4,8.,.1,.38,'wood',W);fb(7.62,9.7,6.43,7.97,.38,.62,'flat',(.62,.6,.55));g.box(p(7.6,6.41,.5),p(9.0,7.99,.645),'flat',(.05,.1,.26),seg=.3);[g.box(p(9.2,v,.62),p(9.62,v+.6,.75),'flat',(.68,.66,.62),seg=.3) for v in(6.5,7.3)];fb(9.75,9.84,6.35,8.05,.1,1.15,'wood',W)
+    fb(4.86,5.45,8.05,9.55,.1,2.25,'wood',W2);[g.box(p(5.452,v,.2),p(5.456,v+.012,2.2),'flat',(.04,.025,.015)) for v in(8.55,9.05)];fb(9.35,9.8,5.75,6.2,.1,.6,'wood',W);g.lathe(p(9.57,5.97,.6),Z,[(.0,0),(.07,0),(.02,.03),(.02,.2),(.12,.2),(.08,.36)],'flat',(.65,.5,.28),14)
+    fb(6.2,7.4,5.15,5.7,.72,.76,'wood',W2);[g.box(p(u,5.2,.11),p(u+.05,5.65,.72),'wood',W2) for u in(6.22,7.33)];g.box(p(6.5,5.2,.98),p(7.15,5.24,1.36),'gloss',(.02,.02,.022));g.box(p(6.78,5.2,.76),p(6.88,5.35,.99),'flat',(.02,.02,.02))
+    g.box(p(7.9,9.585,1.4),p(9.1,9.598,2.2),'flat',(.02,.22,.06));q=p(8.5,9.583,1.8);g.poly([q+Y*.5,q+Z*.32,q-Y*.5,q-Z*.32],'flat',(.75,.58,.03),hint=-s*X);g.lathe(q-s*X*.002,-s*X,[(0,.001),(.17,0)],'flat',(.02,.05,.25),24)
+    # bathroom, laundry
+    g.lathe(p(.6,10.4,.1),Z,[(.13,0),(.12,.2),(.2,.36),(.21,.4),(.15,.4),(.1,.3)],'gloss',(.75,.75,.73),18);fb(.17,.4,10.15,10.65,.4,.82,'gloss',(.75,.75,.73));fb(.16,.55,9.1,9.65,.75,.9,'gloss',(.75,.75,.73));g.box(p(.155,9.1,1.3),p(.165,9.65,1.95),'glass',(.25,.28,.3))
+    fb(4.05,4.68,9.4,10.05,.1,1.0,'gloss',(.68,.69,.7));g.lathe(p(4.048,9.72,.55),-Y if s<0 else -Y,[(0,0)],'glass',(.03,.03,.04),3) if 0 else None;fb(4.1,4.68,10.3,11.,.1,.88,'cement',(.8,.78,.74))
+    # garage
+    fb(9.3,9.8,.6,3.2,.1,.95,'wood',W2);fb(9.35,9.8,3.5,4.85,.1,2.,'metal',(.3,.31,.33));[g.box(p(9.4,3.6+k*.42,1.98),p(9.75,3.95+k*.42,2.25+.06*k),'wood',(.55,.4,.25)) for k in range(3)]
+    for k in range(3):g.lathe(p(5.35,4.5,.1+k*.19),Z,[(.18,0),(.29,.0),(.31,.05),(.31,.13),(.29,.18),(.18,.18)],'flat',(.02,.02,.02),20)
+    sol(s,y0,5.05,5.65,4.2,4.8,.1,.67);g.lathe(p(5.3,.75,.1),Z,[(0,0),(.28,0),(.29,.3),(.28,.6),(.29,.88),(0,.88)],'gloss',(.04,.1,.3),18);sol(s,y0,5.03,5.57,.48,1.02,.1,.98)
+    for u,v,e in((2.3,2.7,52),(2.6,6.9,48),(7.2,7.2,75),(7.3,2.6,40),(1.3,9.8,24),(3.6,10.8,16)):
+        q=p(u,v,H);g.lathe(q,-Z,[(.05,0),(.05,.05),(.02,.06),(.02,.2)],'flat',(.5,.5,.48),10);g.lathe(q-Z*.2,-Z,[(.02,0),(.055,.05),(.05,.1),(0,.13)],'flat',(1,.93,.75),12);LAMPS.append([float(q[0]),float(q[1]),H-.42,e])
+    HOME.update(porta=[p(.6,.1,.1).tolist(),p(1.5,.1,.1).tolist(),2.2],centro=p(1.05,0,0).tolist()[:2])
 
 # ================= VEGETATION =================
 def tuft(p,h,cell=4):
@@ -395,7 +495,10 @@ h_muro(L,70,C['azul'],gry,2.7,num='204',bh=4.5)
 h_sobrado(L,80,C['ocre'],C['branco'],gry,'216',False)
 h_muro(L,90,C['bege'],brn,2.7,num='228');h_colonial(L,100,C['rosa'],wht);h_muro(L,110,C['gelo'],gry,2.7);h_muro(L,120,C['areia'],brn)
 # right side
-h_frente(Rr,-10,C['cinza'],gry,'115')
+h_frente(Rr,-10,C['cinza'],gry,'115',casa=True)
+with Keep():
+    _n=len(g.isl);casa_dentro(Rr,-10)
+    for q in g.isl[_n:]:q['kind']='in'
 h_frente(Rr,0,(.56,.53,.48),gry,'127',True)
 h_obra(Rr,10,'139')
 h_vazio(Rr,20)
@@ -461,7 +564,7 @@ g.box(V(-6.29,.2,.1),V(-5.5,3.8,.165),'dirt',(.62,.48,.4),f='XyYZ');
 for i in range(12):tuft(V(R.uniform(-6.2,-5.55),R.uniform(.3,3.7),.15),R.uniform(.15,.35),4)
 for u in(41,42.2,43.5):shrub(V(5.9,u,.14),1.,6,12)
 q=V(9.4,43.2,.1);tree(q,6.2,[0,1],2.1,0,150,.12)
-for x,y,h in((-15,8,7),(-17,27,7.5),(15,25,7),(-16,48,8),(16,60,8),(-15,72,8),(17,88,8),(14.5,-2,7)):tree(V(x,y,0),h,[int(R.integers(0,2))],2.6,0,70,.16,size=1.6)
+for x,y,h in((-21.2,8,7),(-21,27,7.5),(21.3,25,7),(-21.2,46,8),(21.4,62,8),(-21,72,8),(21.4,87,8),(21.4,-2.2,7)):tree(V(x,y,0),h,[int(R.integers(0,2))],2.6,0,70,.16,size=1.6)
 # fallen leaves and petals
 for i in range(520):
     ty,sx,red=[(3.6,-1,1),(17.3,-1,0),(18.6,1,0),(26.5,-1,0),(33.2,1,0)][int(R.integers(5))];x,y=sx*4.4+R.normal(0,1.1)-sx*.5,ty+R.normal(0,1.7);ax_=abs(x)
@@ -542,19 +645,46 @@ for q in g.isl:
     y=q['o'][1]+(q['a'][1]*q['w']+q['b'][1]*q['h'])/2
     if q['kind']!='far':q['dens']*=(1 if y<28 else .64 if y<55 else .52)/light_dens(y)
 BX=47.4;SY,NY=-36.3,136.3
+def wsol(q,M,t):
+    x0,x1,y0,y1,z0,z1,*gb=q
+    if M[0,0]:o=[x0+t[0],x1+t[0],y0+t[1],y1+t[1],z0,z1]+([0,gb[1]+t[0],gb[2]] if gb else [])
+    else:o=[y0+t[0],y1+t[0],t[1]-x1,t[1]-x0,z0,z1]+([1,t[1]-gb[1],gb[2]] if gb else [])
+    return [round(float(v),3) for v in o]
 def done(name,M,t,ends,seg,grid):
-    global g,SW,COL,CARS
+    global g,SW,COL,CARS,SOL,KIND
     M=np.array(M,float);an=math.atan2(M[1,0],M[0,0]);w=lambda x,y:(M@V(x,y)+V(*t)).tolist()
     SECT.append(dict(name=name,M=M,t=V(*t),ends=ends,grid=grid,lm=g.lm,isl=g.isl,vl=g.vl,ph=g.ph,
-        col=dict(circles=[[*w(x,y),r] for x,y,r in COL['c']],boxes=[[*w(x,y),a,b,c+an] for x,y,a,b,c in COL['b']],cars=[[*w(x,y),a+an,c] for x,y,a,c in CARS],
+        col=dict(circles=[[*w(x,y),r] for x,y,r in COL['c']],boxes=[[*w(x,y),a,b,c+an] for x,y,a,b,c in COL['b']],cars=[[*w(x,y),a+an,c] for x,y,a,c in CARS],solids=[wsol(q,M,t) for q in SOL],
         street=dict(o=list(t),rot=int(M[0,0]==0),ends=list(ends),seg=seg,ramps=[[s,y0+a,y0+b] for s,y0,gt,_,_ in SW for a,b in gt if b-a>1.5]))))
     print(name,'lm',len(g.lm),'vl',len(g.vl),'ph',len(g.ph),'cars',len(CARS))
-    g=Geo();SW=[];COL['c'],COL['b'],CARS=[],[],[]
-done('A',[[1,0],[0,1]],(0,0),(-30,130),10,(-6.25,15.26,-42.5,142.6))
+    g=Geo();SW=[];SOL=[];KIND={};COL['c'],COL['b'],CARS=[],[],[]
+def backyards(runs):
+    '''ground, dividing walls and back walls behind the houses. runs: side, start, end, depth, build the back wall'''
+    with Keep():
+        for s,a,b,D,bw in runs:
+            y=a
+            while y<b-.01:
+                n=min(b,math.floor((y-a0_(a))/10+1e-6)*10+a0_(a)+10);p=F(s,0);k=KIND.get((s,round(y,2)));kb=KIND.get((s,round(y-10,2)))
+                if k!=2:g.plane(p(y,6.98 if k!=1 else 12.9,.085),Y,s*X,n-y,D-(6.98 if k!=1 else 12.9),Z,'dirt' if int(y)%3 else 'cement',(.86,.8,.74) if int(y)%3 else (.6,.58,.55),dens=.16,kind='top')
+                h=2.1+.13*(int(abs(y)*3)%4)
+                if y>a+.01 and not(k and kb):
+                    v=.16 if not(k or kb) else 12.9 if 1 in(k,kb) else 16
+                    g.lbox(p(y-.06,v,.02),p(y+.06,D,h),'brick' if int(y)%2 else 'plaster',(1,.86,.76) if int(y)%2 else C['gelo'],dens=.22,f='xXyYZ');sol(s,0,y-.06,y+.06,v,D,0,h)
+                if k==2 and D>16.4:pass
+                if bw and k!=2:g.lbox(p(y,D,.02),p(n,D+.14,2.35),'brick',(1,.86,.76),dens=.22,f='xXyYZ');sol(s,0,y,n,D,D+.14,0,2.35)
+                y=n
+            for y in(a,b) if bw!=2 else ():g.lbox(p(y-.07,.16,.02),p(y+.07,D,2.4),'plaster',C['bege'],dens=.2,f='xXyYZ');sol(s,0,y-.07,y+.07,.16,D,0,2.4)
+def a0_(a):return a if abs(a+42.6)>.01 else -50
+def horizon(s,ys):   # roofs further away, seen from the top of the houses
+    with Keep():
+        for v in(33,46,60):
+            for y in ys:h=R.choice([3.4,3.8,6.2,6.8]);x=s*(WL+v+R.uniform(-2,2));g.lbox(V(x,y+R.uniform(.2,1),-.3),V(x+s*9,y+9.4,h),'plaster',list(C.values())[R.integers(len(C))],dens=.05,f='xXyYZ')
+backyards([(L,-42.6,142.6,16.4,1),(Rr,-30,130,17.4,2)]);horizon(L,range(-70,170,10))
+done('A',[[1,0],[0,1]],(0,0),(-30,130),10,(-24,24.01,-42.5,142.6))
 
 light_dens=lambda y:.62
 def h_comercio(s,y0,col,band,name,sub='',num=''):
-    d=.62;p=F(s,y0);D=(.8,4.),(5.2,8.6);lot(s,y0,[]);wall(s,y0,0,10,0,.1,3.9,'plaster',col,[(a,b,.1,2.6) for a,b in D],.2,d,back=False)
+    KIND[(s,y0)]=1;sol(s,y0,0,10,-.1,13,.1,4.05);d=.62;p=F(s,y0);D=(.8,4.),(5.2,8.6);lot(s,y0,[]);wall(s,y0,0,10,0,.1,3.9,'plaster',col,[(a,b,.1,2.6) for a,b in D],.2,d,back=False)
     for a,b in D:gate(s,y0,a,b,2.6,'slat',(.33,.35,.37),.1)
     for u,nn in((0,-Y),(10,Y)):g.plane(p(u,0,.1),s*X,Z,13,3.8,nn,'plaster',col,dens=d*.7)
     g.lbox(p(-.0,-.1,3.9),p(10,13,4.05),'concrete',(.62,.6,.56),dens=d*.5,f='xXyYZz');g.lbox(p(.25,-.09,2.95),p(9.75,0,3.75),'plaster',band,dens=d)
@@ -566,6 +696,13 @@ def h_comercio(s,y0,col,band,name,sub='',num=''):
         for h in(1,-1):g.poly(Q,'flat',c,hint=-s*X*h)
     for i,(u,v) in enumerate(((1.5,-.55),(2.5,-.5),(3.3,-.62))):
         q=p(u,v,.15);g.ph.append(('plastic_monobloc_chair_01','plastic_monobloc_chair_01',q,(-math.pi/2 if s>0 else math.pi/2)+R.uniform(-.5,.5),1));COL['b'].append([q[0],q[1],.28,.28,0])
+    with Keep():
+        g.plane(p(0,13,.1),Y,Z,10,3.8,s*X,'plaster',col,dens=d*.3)
+        if 'BARBEARIA' in name:   # striped pole
+            q=p(4.75,-.16,1.55);g.lathe(q,Z,[(.0,0),(.1,.0),(.1,.07),(.075,.09)],'metal',(.6,.6,.6),14);g.lathe(q+Z*.67,Z,[(.075,0),(.1,.02),(.1,.09),(0,.12)],'metal',(.6,.6,.6),14);g.box(q+V(-.03,-.02,.02),q+V(.03,.02,.06)+s*X*.16,'metal',(.4,.4,.4));K_=((.8,.8,.78),(.55,.03,.03),(.8,.8,.78),(.03,.07,.35))
+            for i in range(16):
+                for j in range(12):
+                    A=lambda a,b:q+V(.075*math.cos(a*math.pi/8),.075*math.sin(a*math.pi/8),.09+b*.58/12);g.poly([A(i,j),A(i+1,j),A(i+1,j+1),A(i,j+1)],'gloss',K_[((i+j)//2)%4],hint=V(math.cos((i+.5)*math.pi/8),math.sin((i+.5)*math.pi/8),0))
     tank(p(7,6,0)[:2],4.05,.7,1.);meter(s,y0,4.4,0,1.05);number(s,y0,9.2,1.8,num);aircon(s,y0,9.3,0,2.35) if 0 else None
 def house(k,s,y0,rc,num):
     c=C[rc[0]];c2=C[rc[1]];gc=(wht,brn,gry,blk,wt2)[int(R.integers(5))]
@@ -580,7 +717,7 @@ def seq(plan,s,ys,n0):
         a=ks[(i*5+(3 if s>0 else 0))%len(ks)];b=ks[(i*7+4)%len(ks)];num=str(n0+i*12+int(R.integers(5))*2)
         if k in COM:h_comercio(s,y,C[a],*COM[k],num)
         else:house(k,s,y,(a,b),num)
-COM={'1':(srgb('#a3281c'),'MERCADINHO DA VILA','FRIOS   BEBIDAS   HORTIFRUTI'),'2':(srgb('#1f5a3a'),'BAR DA ESQUINA','PORÇÕES E CERVEJA GELADA'),'3':(srgb('#1d3f78'),'BORRACHARIA','24 HORAS'),'4':(srgb('#8a4a14'),'PADARIA PÃO QUENTE','CAFÉ DA MANHÃ')}
+COM={'1':(srgb('#a3281c'),'MERCADO SETVALLEY','FRIOS   BEBIDAS   HORTIFRUTI'),'2':(srgb('#1f5a3a'),'BAR DO PORTUGUÊS','PORÇÕES E CERVEJA GELADA'),'3':(srgb('#1d3f78'),'BORRACHARIA SETVALLEY','24 HORAS'),'4':(srgb('#17191d'),'RAMOS BARBEARIA','CORTE   BARBA   SOBRANCELHA')}
 def walks():
     d=.65
     for s,y0,gates,t,mat in SW:
@@ -639,13 +776,13 @@ def cross(name,cy,sb,seed,plan,mural,n0):   # street along world x; sb = side of
     for a,b,h,m,c in W:wall(sb,6.3,a,b,0,.1,h,m,c,[(a+4,a+7.2,.1,2.5)] if m=='brick' else [],.16,.62,cap=(.6,.58,.55))
     gate(sb,6.3,15.4,18.6,2.5,'lambril',gry);g.ph.append(('#txt',mural[2],F(sb,6.3)(5.6,-.012,1.35),sb,.42,mural[3]));hedge(sb,6.3,24,32,2.5,1.,[6,6,0],.25,n=60)
     poles([-1.,20.,45.5] if sb<0 else [1.,24.,46.],so)
-    trees([(sb,17.4),(sb,33.),(so,6.2),(so,36.2)]);weeds(60,6.6,40.8);patches([(1.3,14,1.2,2.2),(-1.4,30,1.,3.)]);g.ph.append(('water_manhole_cover','*',V(.3,22.,zr(.3)-.045),1.,1));bin_(so,3.9);bin_(so,23.9)
-    rows(so,range(-26,70,10))
+    trees([(sb,17.4),(sb,33.),(so,13.95 if so>0 else 6.2),(so,36.2)]);weeds(60,6.6,40.8);patches([(1.3,14,1.2,2.2),(-1.4,30,1.,3.)]);g.ph.append(('water_manhole_cover','*',V(.3,22.,zr(.3)-.045),1.,1));bin_(so,3.9);bin_(so,23.9)
+    rows(so,range(-26,70,10));backyards([(so,-6.3,53.7,16.4,1)]);horizon(so,range(-46,100,10))
 import json
 cross('S',SY,-1,21,['m','2','c','f','m','m'],('azul','creme','VENDE-SE',(.12,.02,.02)),12);car(2.7,19,0,(.45,.3,.03));car(-2.7,29.,math.pi,(.62,.62,.6))
-done('S',[[0,1],[-1,0]],(0,SY),(6.3,41.1),8.7,(-6.25,6.26,5.,42.5))
+done('S',[[0,1],[-1,0]],(0,SY),(6.3,41.1),8.7,(-6.25,24.01,-6.5,54.))
 cross('N',NY,1,22,['m','s','4','m','c','m'],('verde','rosa','JESUS TE AMA',(.03,.05,.2)),14);car(-2.7,22,math.pi,(.02,.05,.13));car(2.7,33,.01,(.3,.31,.32))
-done('N',[[0,1],[-1,0]],(0,NY),(6.3,41.1),8.7,(-6.25,6.26,5.,42.5))
+done('N',[[0,1],[-1,0]],(0,NY),(6.3,41.1),8.7,(-24.,6.26,-6.5,54.))
 R.bit_generator.state=np.random.default_rng(23).bit_generator.state
 seq('mcfmsmocm1mcsfmm',L,range(-30,130,10),21);seq('mfmc3smmcofmscmfcm',Rr,range(-40,140,10),18);walks();road(-30,16,10)
 for y in(-42.6,140):wall(Rr,y,0,2.6,0,.1,2.6,'plaster',C['bege'],[],.16,.62,cap=(.6,.58,.55))
@@ -654,7 +791,7 @@ patches([(1.4,-12,1.1,2.4),(-1.2,24,1.6,1.4),(.7,57,.8,3.6),(-1.6,93,1.3,2.2)]);
 for s,y in((Rr,-20),(L,20),(Rr,40),(L,80),(Rr,100)):bin_(s,y-.1)
 g.ph.append(('covered_car','*',V(2.6,64,0),.02,1));COL['b'].append([2.6,64,.92,2.25,.02])
 for x,y,a,c in((2.72,-3,0,(.13,.013,.012)),(-2.72,16,math.pi,(.5,.5,.5)),(-2.7,47,math.pi,(.05,.09,.2)),(2.72,86,0,(.62,.62,.6)),(-2.72,112,math.pi,(.02,.09,.05))):car(x,y,a,c)
-rows(Rr,range(-40,140,10))
-done('B',[[1,0],[0,1]],(BX,0),(-30,130),10,(-9.25,6.26,-42.5,142.6))
-ky=np.arange(-65,167.6,2.5);json.dump(dict(BX=BX,SY=SY,NY=NY,hill=[float(ky[0]),2.5,[round(float(q),4) for q in hill(ky)]],sectors={q['name']:q['col'] for q in SECT}),open(S+'/out/cidade.json','w'))
-import pickle;pickle.dump(SECT,open(S+'/out/geo.pkl','wb'))
+rows(Rr,range(-40,140,10));backyards([(Rr,-42.6,142.6,16.4,1),(L,-30,130,17.4,0)]);horizon(Rr,range(-70,170,10))
+done('B',[[1,0],[0,1]],(BX,0),(-30,130),10,(-23.75,24.01,-42.5,142.6))
+ky=np.arange(-65,167.6,2.5);json.dump(dict(home=HOME,BX=BX,SY=SY,NY=NY,hill=[float(ky[0]),2.5,[round(float(q),4) for q in hill(ky)]],sectors={q['name']:q['col'] for q in SECT}),open(S+'/out/cidade.json','w'))
+import pickle;pickle.dump((SECT,LAMPS),open(S+'/out/geo.pkl','wb'))

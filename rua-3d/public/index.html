@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="utf-8"><title>Rua de Bairro</title>
-<meta name="claude:search" content="Jogo 3D em terceira pessoa num bairro brasileiro ao fim da tarde. A pessoa anda, corre, pula, chuta uma bola, entra em qualquer carro estacionado e dirige por um quarteirão de quatro ruas, com controles de toque ou teclado. Visual realista, com casas, comércio, postes e uma obra. Etapa de um jogo de mundo aberto.">
+<meta name="claude:search" content="Jogo 3D em terceira pessoa num bairro brasileiro ao fim da tarde. A pessoa anda, corre, pula, chuta uma bola, escala muros e telhados, entra na própria casa mobiliada, entra em qualquer carro estacionado e dirige por um quarteirão de quatro ruas, com controles de toque ou teclado. Visual realista, com casas, comércio, postes e uma obra. Etapa de um jogo de mundo aberto.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Barlow:wght@500&display=swap');
@@ -31,7 +31,7 @@ p{margin:0 0 18px;max-width:25em;text-shadow:0 1px 4px #000a}
 @media(max-height:420px){#radar{width:78px;height:78px}#fps{top:96px;min-width:78px}#pular{bottom:88px;right:20px}#chutar{bottom:24px;right:100px}#entrar{bottom:176px;right:20px}}
 </style></head><body>
 <div id="tela"></div>
-<div id="hud"><canvas id="radar" width="132" height="132"></canvas><div id="fps"></div><div id="stick"><div id="knob"></div></div><button class="b" id="pular">Pular</button><button class="b" id="chutar">Chutar</button><button class="b" id="entrar">Entrar</button><button class="b" id="sair">Sair</button><button class="b" id="buzina">Buzina</button><button class="b" id="frear">Freio</button><button class="b" id="acelerar">Acelerar</button><div id="vel"></div><div id="ajuda">WASD anda ou dirige, Shift corre, Espaço pula ou freio de mão, E chuta, F entra e sai do carro, H buzina, mouse olha</div></div>
-<div id="abre"><h1>Rua de Bairro</h1><p>Fim de tarde no bairro. Ande, corra, bata uma bola ou pegue um carro. Empurre o direcional até o fim para correr.</p><div id="carga"><div id="barra"></div></div><button id="jogar">Jogar</button><p id="erro" role="alert"></p></div>
+<div id="hud"><canvas id="radar" width="132" height="132"></canvas><div id="fps"></div><div id="stick"><div id="knob"></div></div><button class="b" id="pular">Pular</button><button class="b" id="chutar">Chutar</button><button class="b" id="entrar">Entrar</button><button class="b" id="sair">Sair</button><button class="b" id="buzina">Buzina</button><button class="b" id="frear">Freio</button><button class="b" id="acelerar">Acelerar</button><div id="vel"></div><div id="ajuda">WASD anda ou dirige, Shift corre, Espaço pula, sobe muros ou freia, E chuta, F entra e sai do carro, H buzina, mouse olha</div></div>
+<div id="abre"><h1>Rua de Bairro</h1><p>Fim de tarde no bairro. Ande, corra, pegue um carro ou pule perto de um muro para subir nele. Sua casa é o quadrado verde no radar.</p><div id="carga"><div id="barra"></div></div><button id="jogar">Jogar</button><p id="erro" role="alert"></p></div>
 <script type="module" src="game.js"></script>
 </body></html>

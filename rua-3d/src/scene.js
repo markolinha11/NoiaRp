@@ -108,7 +108,7 @@ export async function loadCity(renderer, base = './', opt = {}) {
 
 // Light volume: how bright the air is, and whether the sun reaches it, every 25 cm. One per sector.
 export async function loadAir(base, k) {
-  const [im, inf] = await Promise.all([new THREE.ImageLoader().loadAsync(base + `tex/ar_${k}.png`), fetch(base + `ar_${k}.json`).then(r => r.json())]), H = 5, W = im.width / 3, D = im.height / H, c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
+  const [im, inf] = await Promise.all([new THREE.ImageLoader().loadAsync(base + `tex/ar_${k}.webp`), fetch(base + `ar_${k}.json`).then(r => r.json())]), H = inf.h, W = im.width / 3, D = im.height / H, c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
   const x = c.getContext('2d', { willReadFrequently: true, colorSpace: 'srgb' }); x.drawImage(im, 0, 0); const p = x.getImageData(0, 0, c.width, c.height).data;
   const a = new Uint8Array(W * D * H * 4), b = new Uint8Array(W * D * H * 4);
   for (let j = 0; j < D * H; j++) for (let i = 0; i < W; i++) { const o = (j * W + i) * 4, s = (j * im.width + i) * 4, u = s + W * 4, v = u + W * 4; for (let q = 0; q < 3; q++) { a[o + q] = p[s + q]; b[o + q] = p[u + q]; } a[o + 3] = p[v]; b[o + 3] = 255; }
@@ -145,7 +145,7 @@ export function patchDynamic(mat, air, U, paint) {
       #ifdef CAR
         roughnessFactor = vC.y;
       #endif`)
-      .replace('#include <lights_fragment_begin>', `{ vec2 p = vec2(vWc.x, -vWc.z)-uO.xy; vec2 l = uRot > .5 ? vec2(-p.y, p.x) : p; vec3 q = vec3((l.y-uO.w)/.25, (l.x-uO.z)/.25, (vWc.y-uGround-.12)/.45); q = (q+.5)/uDim; vec4 a = texture(uA, q); vec3 b = texture(uB, q).rgb;
+      .replace('#include <lights_fragment_begin>', `{ vec2 p = vec2(vWc.x, -vWc.z)-uO.xy; vec2 l = uRot > .5 ? vec2(-p.y, p.x) : p; float h = vWc.y-uGround; vec3 q = vec3((l.y-uO.w)/.25, (l.x-uO.z)/.25, h < 1.9 ? (h-.22)/.42 : 4.+(h-1.9)/1.3); q = (q+.5)/uDim; vec4 a = texture(uA, q); vec3 b = texture(uB, q).rgb;
         vec3 wn = inverseTransformDirection(normal, viewMatrix); vec3 li = mix(a.rgb*.92, b, clamp(wn.y*.5+.5,0.,1.)); gInd = li*li*uEnc*uIndGain; gSun = a.a; }
         ` + THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= gSun;'))
       .replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps.replace('irradiance += getIBLIrradiance( geometryNormal );', 'irradiance += gInd * PI;') + `
