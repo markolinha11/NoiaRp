@@ -12,9 +12,11 @@ Biblioteca: three.js (licença MIT).
 
 ## Personagem
 
-- **Corpo, esqueleto e pesos:** malha base do MakeHuman (CC0). Pele, cabelo, roupas, boné e tênis feitos para este projeto.
-- **Tecidos:** cotton_jersey e denim_fabric, do Poly Haven (CC0).
-- **Andar e correr:** captura de movimento da CMU Graphics Lab (mocap.cs.cmu.edu), de uso livre, incluindo comercial.
+- **Corpo, esqueleto e pesos:** malha base do MakeHuman (CC0).
+- **Pele, olhos, cabelo, sobrancelhas, cílios e tênis:** acervo do MakeHuman Community, liberado em CC0 (arquivo LICENSE.ASSETS.md do projeto), com cores e misturas feitas aqui. Foram retirados do pacote makehuman-data 1.1.1, cujos arquivos antigos ainda trazem um cabeçalho AGPL.
+- **Camiseta e bermuda:** feitas para este projeto, com simulação de tecido no Blender. O símbolo branco da bermuda é um desenho próprio, parecido com o de uma marca conhecida. Para vender o jogo ou colocar em loja, troque por um símbolo seu.
+- **Tecido:** cotton_jersey, do Poly Haven (CC0).
+- **Movimentos** (andar, correr, agachar, pular, chutar, danças, break, mortal, boxe e outros): captura de movimento da CMU Graphics Lab (mocap.cs.cmu.edu), de uso livre, incluindo comercial. Pendurar e escalar foram feitos por código.
 
 ## Carros, comércio e ruas novas
 

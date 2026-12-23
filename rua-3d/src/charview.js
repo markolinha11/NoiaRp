@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { loadPlayer } from './player-model.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
-const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(innerWidth, innerHeight); r.toneMapping = THREE.ACESFilmicToneMapping; document.body.append(r.domElement);
-const s = new THREE.Scene(); s.background = new THREE.Color('#8b95a0'); s.add(new THREE.HemisphereLight('#cfe0ff', '#8a7a68', 2.2)); const d = new THREE.DirectionalLight('#ffe0b8', 3); d.position.set(-2, 3, 3); s.add(d);
-const p = await loadPlayer(r); const gr = new THREE.GridHelper(20, 40, '#555', '#777'); s.add(gr);
-const L = [['hang',0],['hang',1.5],['shimmy',.2],['climb',.25],['climb',.5],['climb',.68],['climb',.85],['climb',1],['climb',1.15],['climb',1.39]];
-const wm = new THREE.MeshStandardMaterial({color:'#a08a70'});
-L.forEach(([n, t], i) => { const c = clone(p.root); c.position.x = (i - 4.5) * 1.3; const m = new THREE.AnimationMixer(c); m.clipAction(p.clips[n]).play(); m.setTime(t); const g = new THREE.Group(); g.add(c); c.position.x=0; const w = new THREE.Mesh(new THREE.BoxGeometry(.9, 1.97, .16), wm); w.position.set(0, .985, .38); g.add(w); g.position.x = (i - 4.5) * 1.35; g.rotation.y = 1.15; s.add(g); });
-window.shot = (a, t, f) => { const c = new THREE.PerspectiveCamera(f, innerWidth / innerHeight, .05, 100); c.position.set(...a.split(',').map(Number)); c.lookAt(...t.split(',').map(Number)); r.render(s, c); return {}; }; window.ready = true;
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(innerWidth, innerHeight); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = .8; r.shadowMap.enabled = true; document.body.append(r.domElement);
+const s = new THREE.Scene(); s.background = new THREE.Color('#8b95a0'); s.add(new THREE.HemisphereLight('#cfe0ff', '#8a7a68', 1.7)); const d = new THREE.DirectionalLight('#ffe0b8', 3.2); d.position.set(-2, 3, 3); d.castShadow = true; d.shadow.mapSize.set(2048, 2048); Object.assign(d.shadow.camera, { left: -9, right: 9, top: 4, bottom: -4 }); d.shadow.bias = -.001; d.shadow.normalBias = .01; s.add(d);
+const p = await loadPlayer(r); const fl = new THREE.Mesh(new THREE.PlaneGeometry(40, 40).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#8a8780' })); fl.receiveShadow = true; s.add(fl);
+p.root.traverse(o => { if (o.isMesh) o.receiveShadow = true; });
+let L = [];
+window.set = (list, gap = 1.3, ry = .5) => { L.forEach(o => s.remove(o)); L = list.map(([n, t], i) => { const c = clone(p.root), m = new THREE.AnimationMixer(c); c.traverse(o => { if (o.material === p.phone.material) o.visible = n === 'celular' && t > 1.2 && t < 3.6; }); m.clipAction(p.clips[n]).play(); m.setTime(Math.min(t, p.clips[n].duration - .001)); const g = new THREE.Group(); g.add(c); g.position.x = (i - (list.length - 1) / 2) * gap; g.rotation.y = ry; s.add(g); return g; }); };
+window.shot = (a, t, f) => { const c = new THREE.PerspectiveCamera(f, innerWidth / innerHeight, .05, 100); c.position.set(...a); c.lookAt(...t); r.render(s, c); }; window.p = p; window.ready = true;

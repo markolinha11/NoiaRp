@@ -59,7 +59,13 @@ async function boot(saved) {
   // ---- input
   const start = () => { if (playing) return; playing = true; document.body.classList.add('jogando'); sound(); if (touch) { document.documentElement.requestFullscreen?.().then(() => screen.orientation?.lock?.('landscape').catch(() => {})).catch(() => {}); } };
   $('jogar').addEventListener('click', start); if (playing) document.body.classList.add('jogando');
-  addEventListener('keydown', e => { keys[e.code] = 1; if (e.code === 'Space') { I.jump = true; e.preventDefault(); } if (e.code === 'KeyE') I.kick = true; if (e.code === 'KeyF' || e.code === 'Enter' && playing) I.use = true; if (e.code === 'KeyH') horn(); if (e.code === 'Enter') start(); if (e.code.startsWith('Arrow')) e.preventDefault(); }); addEventListener('keyup', e => { keys[e.code] = 0; }); addEventListener('blur', () => { for (const k in keys) keys[k] = 0; });
+  addEventListener('keydown', e => { keys[e.code] = 1; if (e.code === 'Space') { I.jump = true; e.preventDefault(); } if (e.code === 'KeyE') I.kick = true; if (e.code === 'KeyC') I.crouch = true; if (e.code === 'KeyQ') menu(); if (/^Digit\d$/.test(e.code)) emote(EM[(+e.code[5] + 9) % 10][0]); if (e.code === 'KeyF' || e.code === 'Enter' && playing) I.use = true; if (e.code === 'KeyH') horn(); if (e.code === 'Enter') start(); if (e.code.startsWith('Arrow')) e.preventDefault(); }); addEventListener('keyup', e => { keys[e.code] = 0; }); addEventListener('blur', () => { for (const k in keys) keys[k] = 0; });
+  // things he can do: [clip, label, repeats until he moves]
+  const EM = [['acenar', 'Acenar'], ['dancar', 'Dançar', 1], ['salsa', 'Salsa', 1], ['break', 'Break', 1], ['mortal', 'Mortal'], ['boxe', 'Boxe', 1], ['polichinelo', 'Polichinelo', 1], ['alongar', 'Alongar'], ['celular', 'Celular'], ['sentar', 'Sentar', 1]];
+  const menu = on => document.body.classList.toggle('acoes', on ?? !document.body.classList.contains('acoes'));
+  const emote = n => { menu(false); if (!playing || D || P.cl || P.air || P.spd > 1.2) return; P.cr = 0; P.act = { n, t: 0, loop: EM.find(e => e[0] === n)[2] }; };
+  $('acoes').addEventListener('pointerdown', e => { e.preventDefault(); menu(); }); $('agachar').addEventListener('pointerdown', e => { e.preventDefault(); I.crouch = true; });
+  for (const [n, t] of EM) { const b = document.createElement('button'); b.textContent = t; b.addEventListener('click', () => emote(n)); $('lista').append(b); }
   const ptr = new Map(), st = $('stick'), kn = $('knob');
   $('tela').addEventListener('pointerdown', e => { if (!playing) return; e.preventDefault(); const left = e.pointerType !== 'mouse' && e.clientX < innerWidth * .45 && ![...ptr.values()].some(p => p.k); $('tela').setPointerCapture(e.pointerId); ptr.set(e.pointerId, { k: left, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }); if (left) { st.style.left = e.clientX + 'px'; st.style.top = e.clientY + 'px'; st.classList.add('on'); } });
   $('tela').addEventListener('pointermove', e => { const p = ptr.get(e.pointerId); if (!p) return; if (p.k) { const R = 52; let dx = e.clientX - p.x0, dy = e.clientY - p.y0, d = Math.hypot(dx, dy); if (d > R) { dx *= R / d; dy *= R / d; } kn.style.transform = `translate(${dx}px,${dy}px)`; I.mx = dx / R; I.my = -dy / R; } else { const k = e.pointerType === 'mouse' ? .0045 : .0062; C.yaw -= (e.clientX - p.x) * k; C.pitch = clamp(C.pitch + (e.clientY - p.y) * k * .8, -.35, 1.1); C.idle = 0; } p.x = e.clientX; p.y = e.clientY; });
@@ -70,8 +76,9 @@ async function boot(saved) {
   for (const [id, k] of [['acelerar', 'gas'], ['frear', 'brake']]) { const b = $(id); b.addEventListener('pointerdown', e => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch {} I[k] = 1; b.classList.add('on'); }); for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(n, () => { I[k] = 0; b.classList.remove('on'); }); }
 
   // ---- simulation
-  const walkS = pl.speeds.walk, runS = pl.speeds.run, W = { idle: 1, walk: 0, run: 0, air: 0, hang: 0, shimmy: 0, climb: 0 }; act.hang.timeScale = 1;
-  const fade = (T, k, dt) => { for (const n in W) { W[n] = damp(W[n], T[n] || 0, k, dt); act[n].setEffectiveWeight(W[n]); } }, place = dt => { const e = Math.exp(-13 * dt); P.ox *= e; P.oy *= e; P.oz *= e; mix.update(dt); pl.root.position.set(P.x + P.ox, P.z + P.oz, -(P.y + P.oy)); pl.root.rotation.y = P.dir; };
+  const walkS = pl.speeds.walk, runS = pl.speeds.run, W = { idle: 1, walk: 0, run: 0, air: 0, hang: 0, shimmy: 0, climb: 0, ...Object.fromEntries(Object.keys(act).filter(k => !['idle', 'walk', 'run', 'air', 'hang', 'shimmy', 'climb'].includes(k)).map(k => [k, 0])) }; act.hang.timeScale = act.agachado.timeScale = 1;
+  const crS = pl.speeds.agacha;
+  const fade = (T, k, dt) => { for (const n in W) { W[n] = damp(W[n], T[n] || 0, k, dt); act[n].setEffectiveWeight(W[n]); act[n].enabled = W[n] > .001; } }, place = dt => { pl.blink(dt); pl.phone.visible = W.celular > .5 && act.celular.time > .9 && act.celular.time < 3.3; const e = Math.exp(-13 * dt); P.ox *= e; P.oy *= e; P.oz *= e; mix.update(dt); pl.root.position.set(P.x + P.ox, P.z + P.oz, -(P.y + P.oy)); pl.root.rotation.y = P.dir; };
   // hold an edge: the body is placed from the edge, and the visible jump is smoothed
   function grab(l, mode) {
     const h = l.top + world.hill(l.ey), x = P.x, y = P.y, z = P.z, t0 = h - P.z; P.cl = { ...l, mode, t: 0, age: 0, h }; P.dir = Math.atan2(-l.nx, l.ny); P.x = l.ex + l.nx * pl.lfw; P.y = l.ey + l.ny * pl.lfw; P.z = h - pl.led; P.ox = x - P.x; P.oy = y - P.y; P.oz = z - P.z; P.spd = P.vz = 0; P.air = 0; P.push = 0;
@@ -87,7 +94,7 @@ async function boot(saved) {
       fade(sh ? { shimmy: 1 } : { hang: 1 }, 13, dt);
     } else {
       c.t += dt * 1.12; act.climb.time = Math.min(c.t, pl.clips.climb.duration - .001); fade({ climb: 1 }, 16, dt);
-      if (c.t >= pl.clips.climb.duration - .02) { P.x -= c.nx * (pl.lfw + .12); P.y -= c.ny * (pl.lfw + .12); P.z = c.h; P.gy = P.z; P.cl = null; P.ox = P.oy = P.oz = 0; for (const n in W) { W[n] = n === 'idle' ? 1 : 0; act[n].setEffectiveWeight(W[n]); } act.idle.time = 0; P.wait = .15; hit(260, .08, .1); }
+      if (c.t >= pl.clips.climb.duration - .02) { P.x -= c.nx * (pl.lfw + .12); P.y -= c.ny * (pl.lfw + .12); P.z = c.h; P.gy = P.z; P.cl = null; P.ox = P.oy = P.oz = 0; for (const n in W) { W[n] = n === 'idle' ? 1 : 0; act[n].enabled = !!W[n]; act[n].setEffectiveWeight(W[n]); } act.idle.time = 0; P.wait = .15; hit(260, .08, .1); }
     }
     I.kick = false; if (c.mode !== 'hang' || c.age > .22) I.jump = false; P.gy = P.cl ? world.floor(P.x + c.nx * .1, P.y + c.ny * .1, P.z) : P.z; place(dt);
   }
@@ -103,28 +110,39 @@ async function boot(saved) {
   function drive(dt) {
     const k = (a, b) => keys[a] || keys[b] ? 1 : 0, sx = Math.abs(I.mx) > .06 ? I.mx : 0, inp = playing ? { gas: Math.max(I.gas, k('KeyW', 'ArrowUp')), brake: Math.max(I.brake, k('KeyS', 'ArrowDown')), steer: clamp(sx * 1.15 + k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft'), -1, 1), hand: keys.Space } : { gas: 0, brake: 0, steer: 0 };
     stepCar(D, inp, world, dt); D.load = damp(D.load || 0, D.vf < -.2 ? inp.brake : inp.gas, 8, dt); engine(D); if (D.bump > 1.2) hit(120, .22, Math.min(.7, D.bump * .09), .7);
-    P.x = D.x; P.y = D.y; P.z = P.gy = D.z; P.dir = D.dir; P.spd = 0; C.idle += dt; if (C.idle > 1.2 && D.vf > 1.5) C.yaw = wrap(C.yaw + wrap(D.dir - C.yaw) * Math.min(1, dt * 2.6)), C.pitch = damp(C.pitch, .16, 1.5, dt); I.jump = I.kick = false;
+    P.x = D.x; P.y = D.y; P.z = P.gy = D.z; P.dir = D.dir; P.spd = 0; C.idle += dt; if (C.idle > 1.2 && D.vf > 1.5) C.yaw = wrap(C.yaw + wrap(D.dir - C.yaw) * Math.min(1, dt * 2.6)), C.pitch = damp(C.pitch, .16, 1.5, dt); I.jump = I.kick = I.crouch = false;
   }
   function step(dt) {
-    if (I.use && playing) use(); I.use = false; for (const c of cars) if (c !== D) coast(c, world, dt);
+    if (I.use && playing) { P.act = null; P.cr = 0; menu(false); use(); } I.use = false; for (const c of cars) if (c !== D) coast(c, world, dt);
     if (D) { drive(dt); ballStep(dt, 0, 0, 0); return; }
     let mx = I.mx, my = I.my, run = Math.hypot(mx, my) > .88; const kx = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0), ky = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0); if (kx || ky) { const d = Math.hypot(kx, ky); mx = kx / d; my = ky / d; run = !!(keys.ShiftLeft || keys.ShiftRight); }
     if (!playing) mx = my = 0; const mag = Math.min(1, Math.hypot(mx, my)), moving = mag > .12;
-    if (P.cl) { const a = C.yaw + Math.atan2(-mx, my), m = moving ? mag : 0; climbStep(dt, Math.sin(a) * m, -Math.cos(a) * m); near = null; $('entrar').classList.remove('on'); ballStep(dt, 0, 0, 0); return; }
+    if (P.cl) { P.act = null; P.cr = 0; P.land = 0; I.crouch = false; const a = C.yaw + Math.atan2(-mx, my), m = moving ? mag : 0; climbStep(dt, Math.sin(a) * m, -Math.cos(a) * m); near = null; $('entrar').classList.remove('on'); ballStep(dt, 0, 0, 0); return; }
     P.wait = Math.max(0, P.wait - dt);
+    if (I.crouch && playing && !P.air) { P.cr = P.cr ? 0 : 1; P.act = null; } I.crouch = false; if (P.act && P.act.n !== 'chute' && (moving || I.jump || I.kick || P.air) || P.act && P.air) P.act = null;
+    P.still = moving || P.act || P.air || P.cr || !playing || I.jump || I.kick ? 0 : (P.still || 0) + dt; if (P.still > 14) { P.act = { n: (P.fid = !P.fid) ? 'alongar' : 'celular', t: 0 }; P.still = 0; }
+    if (I.kick && playing && !P.air && P.act?.n !== 'chute') { P.act = { n: 'chute', t: 0 }; P.cr = 0; } I.kick = false;
+    if (P.cr !== P.crl) { P.crl = P.cr; document.body.classList.toggle('agachado', !!P.cr); }
+    const kicking = P.act?.n === 'chute';
     // camera forward on the ground, in street coordinates
-    const want = moving ? (run ? runS * 1.08 : Math.max(.8, walkS * Math.min(1, mag / .8))) : 0; P.spd = damp(P.spd, want, want > P.spd ? 7 : 10, dt); if (P.spd < .03) P.spd = 0;
+    const want = moving ? kicking ? .5 : P.cr ? crS * (.6 + .6 * mag) : (run ? runS * 1.08 : Math.max(.8, walkS * Math.min(1, mag / .8))) : 0; P.spd = damp(P.spd, want, want > P.spd ? 7 : 10, dt); if (P.spd < .03) P.spd = 0;
     if (moving) { const a = C.yaw + Math.atan2(-mx, my), d = wrap(a - P.dir); P.dir = wrap(P.dir + clamp(d, -1, 1) * Math.min(1, dt * (P.air ? 3 : 9))); }
     const fx = Math.sin(P.dir), fy = -Math.cos(P.dir); P.x += fx * P.spd * dt; P.y += fy * P.spd * dt; const n = world.walk(P, .26); if (n && moving) P.spd *= 1 - Math.min(.9, dt * 8 * Math.max(0, -(n[0] * fx + n[1] * fy)));
-    const g = world.floor(P.x, P.y, P.z); if (I.jump && !P.air && playing) { const l = world.ledge(P.x, P.y, fx, fy, P.z, .42, 1.62, .8); if (l) { grab(l, 'climb'); I.jump = false; place(dt); return; } P.vz = 5; P.air = 1e-4; hit(500, .08, .05); } I.jump = false;
+    const g = world.floor(P.x, P.y, P.z); if (I.jump && !P.air && playing) { P.cr = 0; const l = world.ledge(P.x, P.y, fx, fy, P.z, .42, 1.62, .8); if (l) { grab(l, 'climb'); I.jump = false; place(dt); return; } P.vz = 5; P.air = 1e-4; P.sj = P.spd < 2; hit(500, .08, .05); } I.jump = false;
     if (P.air && !P.wait && P.vz < 2.6 && P.air > .06) { const l = world.ledge(P.x, P.y, fx, fy, P.z, .5, 2.5); if (l && (moving || l.top + world.hill(l.ey) - P.z > 1.5)) { grab(l, l.top + world.hill(l.ey) - P.gy > 1.95 ? 'hang' : 'climb'); place(dt); return; } }
     if (P.vz > 0) { const c = world.ceiling(P.x, P.y, P.z); if (c < 1.86) P.vz = 0; } if (!P.air && g < P.z - .42) { P.air = .01; P.vz = 0; }
-    if (P.air) { P.air += dt; P.vz -= 11.5 * dt; P.z += P.vz * dt; if (P.z <= g && P.vz < 0) { P.z = g; P.air = 0; P.vz = 0; hit(260, .12, Math.min(.5, .1 - P.v0 * .05)); } P.v0 = P.vz; } else P.z = Math.abs(g - P.z) < .4 ? damp(P.z, g, 16, dt) : g;
+    if (P.air) { P.air += dt; P.vz -= 11.5 * dt; P.z += P.vz * dt; if (P.z <= g && P.vz < 0) { P.z = g; P.air = 0; P.vz = 0; P.land = P.spd < 1 ? .5 : 0; hit(260, .12, Math.min(.5, .1 - P.v0 * .05)); } P.v0 = P.vz; } else P.z = Math.abs(g - P.z) < .4 ? damp(P.z, g, 16, dt) : g;
     P.gy = g;
     // animation: walk and run share one phase so feet stay in step
-    const s = P.spd, a = P.air ? 1 : 0, wr = clamp((s - walkS * 1.15) / (runS * .8 - walkS * 1.15), 0, 1), mv = clamp(s / .7, 0, 1), T = { idle: (1 - mv) * (1 - a), walk: mv * (1 - wr) * (1 - a), run: mv * wr * (1 - a), air: a };
-    fade(T, a ? 14 : 11, dt);
-    const dw = pl.clips.walk.duration, dr = pl.clips.run.duration, rate = (1 - wr) * s / walkS / dw + wr * s / runS / dr, old = P.phase; if (!P.air) P.phase = (P.phase + rate * dt) % 1; act.walk.time = P.phase * dw; act.run.time = P.phase * dr;
+    const s = P.spd, a = P.air ? 1 : 0, wr = P.cr ? 0 : clamp((s - walkS * 1.15) / (runS * .8 - walkS * 1.15), 0, 1), mv = clamp(s / .7, 0, 1), sj = a && P.sj ? 1 : 0; let T = P.cr && !a ? { agachado: 1 - mv, agacha: mv } : { idle: (1 - mv) * (1 - a), walk: mv * (1 - wr) * (1 - a), run: mv * wr * (1 - a), air: a - sj, pulo: sj }, kf = a ? 14 : 11;
+    if (sj) act.pulo.time = clamp((5 - P.vz) / 10, 0, .999) * pl.clips.pulo.duration;
+    if (P.land > 0 && !a) { if (moving || P.act) P.land = 0; else { act.queda.time = (.5 - P.land) / .5 * pl.clips.queda.duration * .999; P.land -= dt; T = { queda: 1 }; kf = 18; } }
+    if (P.act) { const A = P.act, c = pl.clips[A.n], t0 = A.t; A.t += dt * (kicking ? 1.35 : A.n === 'sentar' ? 1.5 : 1); if (kicking && t0 < .35 && A.t >= .35) I.boot = true;
+      if (A.t >= c.duration - .02) { if (A.n === 'sentar') { A.n = 'sentado'; A.t = 0; } else if (A.loop) A.t = 0; else P.act = null; }
+      if (P.act) { act[A.n].time = Math.min(A.t, pl.clips[A.n].duration - .001); T = { [A.n]: 1 }; kf = A.n === 'sentado' ? 30 : kicking ? 18 : 12; } }
+    if (W.sentado > .02 && !P.act) kf = 5;
+    fade(T, kf, dt);
+    const dw = pl.clips.walk.duration, dr = pl.clips.run.duration, da = pl.clips.agacha.duration, rate = P.cr ? s / crS / da : (1 - wr) * s / walkS / dw + wr * s / runS / dr, old = P.phase; if (!P.air) P.phase = (P.phase + rate * dt) % 1; act.walk.time = P.phase * dw; act.run.time = P.phase * dr; act.agacha.time = P.phase * da;
     if (!P.air && s > .5 && (old < .12 && P.phase >= .12 || old < .62 && P.phase >= .62)) hit(run ? 330 : 420, .07, run ? .13 : .055, .8);
     place(dt);
     ballStep(dt, fx, fy, s);
@@ -132,7 +150,7 @@ async function boot(saved) {
     C.idle += dt; if (moving && C.idle > 1.6 && touch) { const d = wrap(P.dir - C.yaw); if (Math.abs(d) < 2.4) C.yaw = wrap(C.yaw + d * Math.min(1, dt * .9)); }
   }
   function ballStep(dt, fx, fy, s) {
-    { const dx = B.x - P.x, dy = B.y - P.y, d = Math.hypot(dx, dy), low = B.z - P.z < 1.1; if (D) ; else if (I.kick && playing && d < 1.35 && low) { const k = 10.5; B.vx = fx * k; B.vy = fy * k; B.vz = 3.2; hit(170, .14, .45); } else if (d < .42 && low && !P.cl && d > .001) { const v = Math.max(1.2, s * 1.35); B.vx = dx / d * v * .5 + fx * v * .7; B.vy = dy / d * v * .5 + fy * v * .7; B.x = P.x + dx / d * .43; B.y = P.y + dy / d * .43; if (s > 1) hit(180, .08, .10); } I.kick = false;
+    { const dx = B.x - P.x, dy = B.y - P.y, d = Math.hypot(dx, dy), low = B.z - P.z < 1.1; if (D) ; else if (I.boot && playing && d < 1.5 && low) { const k = 10.5; B.vx = fx * k; B.vy = fy * k; B.vz = 3.2; hit(170, .14, .45); } else if (d < .42 && low && !P.cl && d > .001) { const v = Math.max(1.2, s * 1.35); B.vx = dx / d * v * .5 + fx * v * .7; B.vy = dy / d * v * .5 + fy * v * .7; B.x = P.x + dx / d * .43; B.y = P.y + dy / d * .43; if (s > 1) hit(180, .08, .10); } I.boot = false;
       B.vz -= 9.8 * dt; B.x += B.vx * dt; B.y += B.vy * dt; B.z += B.vz * dt; const gb = world.ground(B.x, B.y) + .11; if (B.z < gb) { if (gb - B.z > .06 && B.vz > -1 && Math.hypot(B.vx, B.vy) < 2) { B.x -= B.vx * dt; B.y -= B.vy * dt; B.vx *= -.4; B.vy *= -.4; } B.z = gb; if (B.vz < -1.2) { hit(190, .09, Math.min(.25, -B.vz * .04)); B.vz *= -.55; } else B.vz = 0; const f = Math.exp(-.75 * dt); B.vx *= f; B.vy *= f; if (Math.hypot(B.vx, B.vy) < .06) B.vx = B.vy = 0; }
       const nb_ = world.resolve(B, .11, B.z - world.ground(B.x, B.y)); if (nb_) { const v = B.vx * nb_[0] + B.vy * nb_[1]; if (nb_[2]) { const c = nb_[2], w = (c.vx - B.vx) * nb_[0] + (c.vy - B.vy) * nb_[1]; if (w > 0) { B.vx += w * 1.5 * nb_[0]; B.vy += w * 1.5 * nb_[1]; B.vz += w * .28; hit(180, .12, Math.min(.4, w * .05)); } } else if (v < 0) { B.vx -= 1.6 * v * nb_[0]; B.vy -= 1.6 * v * nb_[1]; if (v < -2) hit(210, .1, .2); } }
       const v = Math.hypot(B.vx, B.vy); if (v > .02) ball.applyQuaternion(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(-B.vy / v, 0, -B.vx / v), v * dt / .11)); ball.position.set(B.x, B.z, -B.y); }
@@ -160,15 +178,16 @@ async function boot(saved) {
   const big = $('mapa'), bigMap = () => { const on = document.body.classList.toggle('vermapa'); if (!on) return; const m = info.mapa, W = 1530, H = 465, c = big.querySelector('canvas'), x = c.getContext('2d'); c.width = W * 2; c.height = H * 2; x.drawImage(mapa, 0, 0, W * 2, H * 2); const dot = (px, py, f, s) => { x.fillStyle = f; x.strokeStyle = '#14100d'; x.lineWidth = 6; x.beginPath(); x.arc((px - m.x) * 2, (m.h * m.res - (py - m.y)) * 2, s, 0, 7); x.stroke(); x.fill(); }; dot(home.x + 3, home.y, '#39d35a', 20); dot(P.x, P.y, '#fff', 20); big.scrollLeft = 0; const q = c.getBoundingClientRect(); big.scrollLeft = (P.x - m.x) / W * q.width - innerWidth / 2; };
   $('radar').addEventListener('click', bigMap); $('fecha').addEventListener('click', bigMap); addEventListener('keydown', e => { if (e.code === 'KeyM' && playing) bigMap(); });
   const fromSun = new THREE.Matrix4().lookAt(sunDir, new THREE.Vector3(), new THREE.Vector3(0, 1, 0)), toSun = fromSun.clone().invert();
+  const hipB = pl.root.getObjectByName('hips');
   const fit = () => { airP.uGround.value = world.hill(P.y); airB.uGround.value = world.hill(B.y); light3d(airP, P.x, P.y); light3d(airB, B.x, B.y); { const f = 11, t = light.target.position.set(P.x + Math.sin(C.yaw) * f, P.z, -P.y + Math.cos(C.yaw) * f), q = 2 * SH / 2048; t.applyMatrix4(toSun); t.x = Math.round(t.x / q) * q; t.y = Math.round(t.y / q) * q; t.applyMatrix4(fromSun); } light.position.copy(light.target.position).addScaledVector(sunDir, 55); blobP.visible = !D; light.target.updateMatrixWorld();
-    blobP.position.set(P.x, P.gy + .012, -P.y); blobP.scale.setScalar(clamp(1 - (P.z - P.gy) * .6, .3, 1)); blobB.position.set(B.x, world.ground(B.x, B.y) + .012, -B.y); blobB.scale.setScalar(clamp(1.2 - (B.z - world.ground(B.x, B.y)) * .7, .1, 1)); };
+    { const h = hipB.position, c = Math.cos(P.dir), n = Math.sin(P.dir); blobP.position.set(P.x + h.x * c + h.z * n, P.gy + .012, -P.y - h.x * n + h.z * c); } blobP.scale.setScalar(clamp(1 - (P.z - P.gy) * .6, .3, 1)); blobB.position.set(B.x, world.ground(B.x, B.y) + .012, -B.y); blobB.scale.setScalar(clamp(1.2 - (B.z - world.ground(B.x, B.y)) * .7, .1, 1)); };
   // ---- the other streets arrive while the person already plays
   let left = 5; const rest = async () => { for (const k of ['S', 'N', 'B', 'M2', 'M0']) for (let i = 0; i < 4; i++) { try { const g = await sector(k); g.ok = false; for (const t of g.userData.textures) { r.initTexture(t); await new Promise(q => setTimeout(q, 60)); } await r.compileAsync(g, cam, scene).catch(() => {}); g.ok = true; for (const c of cars) light3d(c.air, c.x, c.y); left--; break; } catch (e) { console.warn(k, e); await new Promise(q => setTimeout(q, 3000)); } } };
   // ---- loop with automatic resolution
   let last = 0, acc = 0, fr = 0, ft = 0, slow = 0;
   function frame(t) { const raw = Math.min(.25, (t - last) / 1000 || .016); last = t; acc = Math.min(acc + raw, .1); const h = 1 / 60; if (raw < .012) { step(raw); acc = 0; } else while (acc >= h * .999) { step(h); acc -= h; } if (!playing) C.yaw = Math.PI + Math.sin(t * .00012) * .22; camera(raw); fit(); { const h = P.cl && P.cl.mode === 'hang' ? 1 : 0; if (h !== C.lab) { C.lab = h; $('pular').textContent = h ? 'Subir' : 'Pular'; $('chutar').textContent = h ? 'Soltar' : 'Chutar'; } } if (D) { const v = Math.round(Math.abs(D.vf) * 3.6) + ' km/h'; if ($('vel').textContent !== v) $('vel').textContent = v; } U.uTime.value = t / 1000; r.render(scene, cam); radar();
     fr++; ft += raw; if (ft > 1) { const f = fr / ft; $('fps').textContent = Math.round(f) + ' fps' + (left ? ' · carregando bairro' : ''); fr = ft = 0; if (playing && !document.hidden) { slow = f < 40 ? slow + 1 : f > 57 ? slow - .34 : 0; if (slow >= 3 && scale > .6) { scale = Math.max(.6, scale * .82); slow = 0; resize(); } } } }
-  if (test) Object.assign(globalThis, { G: { P, B, C, I, keys, cars, step, get D() { return D; }, get left() { return left; }, secs, camera, fit, start, world, r, render: () => { camera(10); fit(); r.render(scene, cam); radar(); return r.info.render; } } });
+  if (test) Object.assign(globalThis, { G: { P, B, C, I, keys, cars, step, get D() { return D; }, get left() { return left; }, secs, W, act, emote, camera, fit, start, world, r, render: () => { camera(10); fit(); r.render(scene, cam); radar(); return r.info.render; } } });
   await r.compileAsync(scene, cam).catch(() => {}); step(.016); camera(1); fit(); r.render(scene, cam); document.body.classList.add('pronto'); $('barra').style.width = '100%';
   r.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); $('erro').textContent = 'O celular ficou sem memória de vídeo. Feche outros aplicativos e abra o jogo de novo.'; document.body.classList.add('falhou'); });
   if (!test) { r.setAnimationLoop(frame); rest(); } else { await rest(); globalThis.ready = true; }
