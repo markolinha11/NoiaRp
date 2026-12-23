@@ -1,5 +1,5 @@
 import numpy as np,pickle,cv2,json,sys,struct,shutil,os,math
-S,Q,OUT=sys.argv[1:4];b=np.load(S+f'/out/bake_{Q}.npz');sc=pickle.load(open(S+f'/out/scene_{Q}.pkl','rb'));LMS,PS=sc['LMS'],sc['PS'];R=np.random.default_rng(3)
+S,Q,OUT,T_=sys.argv[1:5];b=np.load(S+f'/out/bake_{Q}_{T_}.npz');sc=pickle.load(open(S+f'/out/scene_{Q}_{T_}.pkl','rb'));LMS,PS=sc['LMS'],sc['PS'];R=np.random.default_rng(3)
 SUNC=np.array([1.,.56,.235])*9.;ENC=5.
 def noise(f,seed,oct=4):
     r=np.random.default_rng(seed);o=np.zeros((2048,2048),np.float32);a=1;t=0
@@ -45,9 +45,9 @@ ind=den(b['Lsky'],[(1.6,.10),(1.2,.06)])+den(b['Lbounce'],[(2.2,.12),(1.6,.08)])
 e8=lambda v:np.clip(np.sqrt(np.clip(v/ENC,0,1))*255+.5,0,255).astype(np.uint8)
 os.makedirs(OUT+'/tex',exist_ok=True)
 fl=lambda a:np.ascontiguousarray(a[::1])   # row 0 = v 0  (texture.flipY = false)
-cv2.imwrite(OUT+'/tex/lm_ind.webp',fl(e8(ind)[...,::-1]),[cv2.IMWRITE_WEBP_QUALITY,95])
+cv2.imwrite(OUT+'/tex/lm_ind_'+T_+'.webp',fl(e8(ind)[...,::-1]),[cv2.IMWRITE_WEBP_QUALITY,95])
 sun=cv2.GaussianBlur(b['Lsun'].astype(np.float32),(0,0),.55)
-cv2.imwrite(OUT+'/tex/lm_mask.webp',fl(np.dstack([np.clip(D,0,1)*255,np.clip(G*.72,0,1)*255,np.clip(sun,0,1)*255]).astype(np.uint8)),[cv2.IMWRITE_WEBP_QUALITY,93])
+cv2.imwrite(OUT+'/tex/lm_mask_'+T_+'.webp',fl(np.dstack([np.clip(D,0,1)*255,np.clip(G*.72,0,1)*255,np.clip(sun,0,1)*255]).astype(np.uint8)),[cv2.IMWRITE_WEBP_QUALITY,93])
 Pi=e8(b['Psky']+b['Pbounce']*SUNC).reshape(-1,3);Ps=(np.clip(b['Psun'],0,1)*255).astype(np.uint8).ravel()
 gx_,gy_,fx_,fy_=b['gs'];n=gx_*gy_*5
 A=(b['Asky']+b['Abounce']*SUNC).reshape(-1,3)[:5*n].reshape(5,5,gx_,gy_,3);Bs=b['Bsun'].ravel()[:fx_*fy_*5].reshape(5,fx_,fy_)
@@ -60,7 +60,7 @@ def fill(a,bad):
     return a
 side=fill(A[1:].mean(0),bad);up=fill(A[0],bad);ims=[]
 for k in range(5):ims.append(np.hstack([cv2.resize(e8(side[k])[...,::-1],(fy_,fx_),interpolation=1),cv2.resize(e8(up[k])[...,::-1],(fy_,fx_),interpolation=1),np.repeat((np.clip(Bs[k],0,1)*255).astype(np.uint8)[...,None],3,2)]))
-cv2.imwrite(OUT+'/tex/ar.png',np.vstack(ims));print('ar',np.vstack(ims).shape,'bad',bad.mean())
+cv2.imwrite(OUT+'/tex/ar_'+T_+'.png',np.vstack(ims));print('ar',np.vstack(ims).shape,'bad',bad.mean())
 # ---- glb
 buf=bytearray();bv=[];acc=[]
 def add(a,ct,ty,norm=False,tgt=34962,mm=False):
@@ -80,7 +80,7 @@ for kind,D_ in(('L',sc['LM']),('V',sc['VL'])):
         I=d['I'].astype(np.uint32);tri+=len(I)//3;I=I.astype(np.uint16) if n<65536 else I;ix=add(I,5123 if n<65536 else 5125,'SCALAR',tgt=34963)
         mats.append(dict(name=f'{kind}_{m}'));meshes.append(dict(name=f'{kind}_{m}',primitives=[dict(attributes=at,indices=ix,material=len(mats)-1)]));nodes.append(dict(name=f'{kind}_{m}',mesh=len(meshes)-1))
 j=json.dumps(dict(asset=dict(version='2.0',generator='rua-brasileira'),scene=0,scenes=[dict(nodes=list(range(len(nodes))))],nodes=nodes,meshes=meshes,materials=mats,accessors=acc,bufferViews=bv,buffers=[dict(byteLength=len(buf))])).encode();j+=b' '*(-len(j)%4);buf+=b'\0'*(-len(buf)%4)
-open(OUT+'/rua.glb','wb').write(struct.pack('<III',0x46546C67,2,28+len(j)+len(buf))+struct.pack('<II',len(j),0x4E4F534A)+j+struct.pack('<II',len(buf),0x004E4942)+buf)
+open(OUT+'/rua_'+T_+'.glb','wb').write(struct.pack('<III',0x46546C67,2,28+len(j)+len(buf))+struct.pack('<II',len(j),0x4E4F534A)+j+struct.pack('<II',len(buf),0x004E4942)+buf)
 for f in os.listdir(S+'/out/tex'):shutil.copy(S+'/out/tex/'+f,OUT+'/tex/'+f)
-im=cv2.imread(S+'/out/foliage.png',-1);cv2.imwrite(OUT+'/tex/leaf_d.webp',im,[cv2.IMWRITE_WEBP_QUALITY,90]);shutil.copy(S+'/out/env.hdr',OUT+'/env.hdr');shutil.copy(S+'/out/col.json',OUT+'/colisao.json');cv2.imwrite(OUT+'/tex/bola.jpg',cv2.resize(cv2.imread(S+'/dl/mod/football/textures/football_diff_1k.jpg'),(256,256),interpolation=3))
-s=sc['SUN'];json.dump(dict(sun=[s[0],s[2],-s[1]],sunColor=(SUNC*math.pi).tolist(),enc=ENC,tris=tri,draws=len(meshes)),open(OUT+'/scene.json','w'));print('tris',tri,'draws',len(meshes))
+im=cv2.imread(S+'/out/foliage.png',-1);cv2.imwrite(OUT+'/tex/leaf_d.webp',im,[cv2.IMWRITE_WEBP_QUALITY,90]);shutil.copy(S+'/out/env.hdr',OUT+'/env.hdr');shutil.copy(S+'/out/cidade.json',OUT+'/cidade.json');cv2.imwrite(OUT+'/tex/bola.jpg',cv2.resize(cv2.imread(S+'/dl/mod/football/textures/football_diff_1k.jpg'),(256,256),interpolation=3))
+s=sc['SUN'];json.dump(dict(g0=b['g0'].tolist(),grid=[int(fx_),int(fy_)]),open(OUT+'/ar_'+T_+'.json','w'));json.dump(dict(sun=[s[0],s[2],-s[1]],sunColor=(SUNC*math.pi).tolist(),enc=ENC),open(OUT+'/scene.json','w'));print(T_,'tris',tri,'draws',len(meshes))

@@ -3,9 +3,11 @@ import bpy,numpy as np,pickle,json,math,time,cv2,struct
 from mathutils import Matrix
 from geo import *
 S=sys.argv[1];Q=sys.argv[2] if len(sys.argv)>2 else 'draft'
-LMS,INDS,NS,NI=(4096,2048,18,48) if Q=='final' else (2048,1024,6,16)
+T_=sys.argv[3]
+LMS,INDS,NS,NI={'A':(4096,2048,18,48),'B':(3072,1536,18,48),'S':(2048,1024,18,48),'N':(2048,1024,18,48)}[T_]
+if Q!='final':LMS//=2;INDS//=2;NS,NI=5,8
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'street.py')).read().split('def hill(y):')[1].join(['def hill(y):','']).split('\nC=')[0])
-lm,isl,vl,ph=pickle.load(open(S+'/out/geo.pkl','rb'));mean=json.load(open(S+'/out/mean.json'));t0=time.time()
+SECT=pickle.load(open(S+'/out/geo.pkl','rb'));mean=json.load(open(S+'/out/mean.json'));t0=time.time()
 mean.update(metal=[1,1,1],flat=[1,1,1],gloss=[1,1,1],glass=[1,1,1],leaf=[1,1,1],prop=[.35,.33,.3],fibro=[.4,.4,.4],grass=[.2,.25,.1])
 SUN=nz(V(-.6*math.cos(.30),.8*math.cos(.30),math.sin(.30)))
 # ---------- props from Poly Haven, reduced and packed in one atlas
@@ -34,14 +36,15 @@ def load(n):
         U=uv[li]%1.0001;U=np.stack([(cx+2+U[:,0]*(cs-4))/3072,1-(cy+2+(1-U[:,1])*(cs-4))/1024],1);out[nm]=(co[vi],cn[li],U)
     lib[n]=out;return out
 tx={}
-PV=[] # triangles arrays: mat,tint,pos(n,3),nrm,uv
-for a in ph:
+PVS={q['name']:[] for q in SECT} # triangles arrays: mat,tint,pos(n,3),nrm,uv
+for sn_,a in [(q['name'],a) for q in SECT for a in q['ph']]:
+    PV=PVS[sn_]
     if a[0]=='#txt':
-        _,txt,p,s,sz=a
+        _,txt,p,s,sz,*tc=a
         if not txt:continue
         cu=bpy.data.curves.new('t','FONT');cu.body=txt;cu.size=sz*1.5;cu.resolution_u=2;ob=bpy.data.objects.new('t',cu);bpy.context.collection.objects.link(ob);me=ob.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh();me.calc_loop_triangles()
         r=V(0,-s,0);co=np.array([v.co[:] for v in me.vertices]);P=np.array([p+r*(c[0]-co[:,0].mean())+V(0,0,1)*c[1] for c in co]);T=np.array([t.vertices[:] for t in me.loop_triangles]).ravel()
-        PV.append(('flat',(.02,.022,.03),P[T],np.tile(V(-s,0,0),(len(T),1)),np.zeros((len(T),2))));continue
+        PV.append(('flat',tc[0] if tc else (.02,.022,.03),P[T],np.tile(V(-s,0,0),(len(T),1)),np.zeros((len(T),2))));continue
     n,k,p,ang,sc=a;Rm=rotz(ang)
     for nm,(co,cn,uv) in load(n).items():
         if k!='*' and nm!=k:continue
@@ -50,19 +53,24 @@ for a in ph:
         PV.append(('prop',(1,1,1),(c*sc)@Rm.T+p,cn@Rm.T,uv))
 cv2.imwrite(S+'/out/tex/prop_d.jpg',ATL,[1,88]);bpy.ops.wm.read_factory_settings(use_empty=True)
 # ---------- gather VL triangles
-mats={}
-def put(m,tint,P,N,U):
-    d=mats.setdefault(m,[[],[],[],[]]);d[0].append(P);d[1].append(N);d[2].append(U);d[3].append(np.tile(np.array(tint,float),(len(P),1)))
-for m,t,P,uv,N in vl:
-    n=len(P);ix=[0,1,2] if n==3 else [0,1,2,0,2,3];put(m,t,np.array(P)[ix],np.array(N)[ix],np.array(uv)[ix])
-for m,t,P,N,U in PV:put(m,t,P,N,U)
-VL={}
-for m,d in mats.items():
-    P,N,U,T=[np.concatenate(x) for x in d];P[:,2]+=hill(P[:,1])
-    ar=np.linalg.norm(np.cross(P[1::3]-P[0::3],P[2::3]-P[0::3]),axis=1)>1e-10;k=np.repeat(ar,3);P,N,U,T=P[k],N[k],U[k],T[k];N/=np.maximum(1e-9,np.linalg.norm(N,axis=1,keepdims=True))
-    ce=np.repeat((P[0::3]+P[1::3]+P[2::3])/3,3,0);dv=ce-P;dl=np.linalg.norm(dv,axis=1,keepdims=True);Qp=P+dv*np.minimum(.45,.055/np.maximum(dl,1e-6))
-    A=np.round(np.concatenate([P,N*.5,U,T],1),4);_,i,inv=np.unique(A,axis=0,return_index=True,return_inverse=True);inv=inv.ravel();cnt=np.bincount(inv)[:,None];qm=np.stack([np.bincount(inv,Qp[:,a]) for a in range(3)],1)/cnt;VL[m]=dict(P=P[i],Q=qm,N=N[i],U=U[i],T=T[i],I=inv.ravel().astype(np.uint32))
+def world(P,M,t):P=P.copy();P[:,:2]=P[:,:2]@M.T+t;P[:,2]+=hill(P[:,1]);return P
+def gather(sec):
+    vl,PV,Mw,tw=sec['vl'],PVS[sec['name']],sec['M'],sec['t']
+    mats={}
+    def put(m,tint,P,N,U):
+        d=mats.setdefault(m,[[],[],[],[]]);d[0].append(P);d[1].append(N);d[2].append(U);d[3].append(np.tile(np.array(tint,float),(len(P),1)))
+    for m,t,P,uv,N in vl:
+        n=len(P);ix=[0,1,2] if n==3 else [0,1,2,0,2,3];put(m,t,np.array(P)[ix],np.array(N)[ix],np.array(uv)[ix])
+    for m,t,P,N,U in PV:put(m,t,P,N,U)
+    VL={}
+    for m,d in mats.items():
+        P,N,U,T=[np.concatenate(x) for x in d];P=world(P,Mw,tw);N=N.copy();N[:,:2]=N[:,:2]@Mw.T
+        ar=np.linalg.norm(np.cross(P[1::3]-P[0::3],P[2::3]-P[0::3]),axis=1)>1e-10;k=np.repeat(ar,3);P,N,U,T=P[k],N[k],U[k],T[k];N/=np.maximum(1e-9,np.linalg.norm(N,axis=1,keepdims=True))
+        ce=np.repeat((P[0::3]+P[1::3]+P[2::3])/3,3,0);dv=ce-P;dl=np.linalg.norm(dv,axis=1,keepdims=True);Qp=P+dv*np.minimum(.45,.055/np.maximum(dl,1e-6))
+        A=np.round(np.concatenate([P,N*.5,U,T],1),4);_,i,inv=np.unique(A,axis=0,return_index=True,return_inverse=True);inv=inv.ravel();cnt=np.bincount(inv)[:,None];qm=np.stack([np.bincount(inv,Qp[:,a]) for a in range(3)],1)/cnt;VL[m]=dict(P=P[i],Q=qm,N=N[i],U=U[i],T=T[i],I=inv.ravel().astype(np.uint32))
+    return VL
 # ---------- pack lightmap islands
+SEC={q['name']:q for q in SECT}[T_];isl=SEC['isl']
 def pack(T):
     sz=[(max(3,int(math.ceil(q['w']*q['dens']*T))),max(3,int(math.ceil(q['h']*q['dens']*T)))) for q in isl];rot=[h>w for w,h in sz];sz=[(max(a),min(a)) for a in sz]
     if max(a for a,_ in sz)>LMS-8:return None
@@ -79,18 +87,26 @@ for _ in range(14):
     if r:lo,best=md,r
     else:hi=md
 sz,rot,pos=best;print('texels/m near',round(lo,1))
-LM={}
-for m,t,k,P,uv,P2,n in lm:
-    q=isl[k];d=LM.setdefault(m,dict(P=[],N=[],U=[],T=[],L=[],I=[]));b=len(d['P'])
-    for p,u,(a,c) in zip(P,uv,P2):
-        p=np.array(p)
-        if q.get('cr'):p[2]=.045*(1-abs(p[0])/3.3)
-        p[2]+=hill(p[1]);w,h=sz[k];x,y=pos[k];fa,fb=a/q['w'],c/q['h']
-        if rot[k]:fa,fb=fb,fa
-        d['P'].append(p);d['N'].append(n);d['U'].append(u);d['T'].append(t);d['L'].append(((x+.5+fa*(w-1))/LMS,(y+.5+fb*(h-1))/LMS))
-    d['I']+=[b,b+1,b+2,b,b+2,b+3]
-for d in LM.values():
-    for k in d:d[k]=np.array(d[k],np.uint32 if k=='I' else float)
+def lmesh(sec,main):
+    LM={};e0,e1=sec['ends'];Mw=sec['M']
+    for m,t,k,P,uv,P2,n in sec['lm']:
+        q=sec['isl'][k];d=LM.setdefault(m,dict(P=[],N=[],U=[],T=[],L=[],I=[]));b=len(d['P']);n=np.array(n,float);n=V(*(Mw@n[:2]),n[2])
+        for p,u,(a,c) in zip(P,uv,P2):
+            p=np.array(p)
+            if q.get('cr'):p[2]=.045*(1-abs(p[0])/3.3)*(min(abs(p[1]-e0),abs(p[1]-e1))>1e-6)
+            d['P'].append(p);d['N'].append(n);d['U'].append(u);d['T'].append(t)
+            if main:
+                w,h=sz[k];x,y=pos[k];fa,fb=a/q['w'],c/q['h']
+                if rot[k]:fa,fb=fb,fa
+                d['L'].append(((x+.5+fa*(w-1))/LMS,(y+.5+fb*(h-1))/LMS))
+        d['I']+=[b,b+1,b+2,b,b+2,b+3]
+    for d in LM.values():
+        for k in list(d):
+            if k=='L' and not main:del d[k];continue
+            d[k]=np.array(d[k],np.uint32 if k=='I' else float)
+        d['P']=world(d['P'],Mw,sec['t'])
+    return LM
+LM=lmesh(SEC,True);VL=gather(SEC)
 # ---------- cycles scene
 sc=bpy.context.scene;sc.render.engine='CYCLES';sc.cycles.device='CPU';sc.render.threads_mode='AUTO'
 def mat(name,col,leaf=False,sunN=False):
@@ -118,6 +134,9 @@ def cat(D,skip=()):
         P.append(d['P']);C.append(np.clip(d['T']*np.array(mean[m]),0,.95));I.append(d['I']+b);b+=len(d['P'])
         if 'L' in d:L.append(d['L'])
     return np.concatenate(P),np.concatenate(I),np.concatenate(C),np.concatenate(L) if L else None
+for o_ in SECT:   # the rest of the neighbourhood only blocks and bounces light
+    if o_ is SEC:continue
+    l_,v_=lmesh(o_,False),gather(o_);P,I,Cc,_=cat(l_);obj('x',P,I,MV,Cc);P,I,Cc,_=cat(v_,('leaf',));obj('x',P,I,MV,Cc);d=v_['leaf'];obj('x',d['P'],d['I'],ML,None,[('uv',d['U'])])
 P,I,Cc,Lu=cat(LM);oL=obj('LM',P,I,MLM,Cc,[('lm',Lu)]);P,I,Cc,_=cat(VL,('leaf',));obj('VL',P,I,MV,Cc);d=VL['leaf'];obj('LEAF',d['P'],d['I'],ML,None,[('uv',d['U'])])
 # probe cloud
 PP=np.concatenate([d['Q'] for d in VL.values()]);PN=np.concatenate([d['N'] for d in VL.values()]);n=len(PP);PS=int(math.ceil(math.sqrt(n)/16)*16);print('vl verts',n,'tris',sum(len(d['I']) for d in VL.values())//3,'lm tris',sum(len(d['I']) for d in LM.values())//3,'probe',PS)
@@ -130,8 +149,8 @@ def cloud(name,c,nn,mt):
     qv=np.stack([c-a*e-b_*e,c+a*e-b_*e,c+a*e+b_*e,c-a*e+b_*e],1).reshape(-1,3);ii=np.arange(n);qu=np.stack([np.stack([ii%PS_+a_,ii//PS_+b],1) for a_,b in((0,0),(1,0),(1,1),(0,1))],1).reshape(-1,2)/PS_
     o=obj(name,qv,(ii[:,None]*4+np.array([0,1,2,0,2,3])).ravel(),mt,None,[('lm',qu)]);return o,PS_,n
 nz_=lambda v_:v_/np.maximum(1e-9,np.linalg.norm(v_,axis=1,keepdims=True))
-GH=np.array([.12,.55,1.,1.45,1.9]);gx,gy=np.arange(-6.25,15.26,.5),np.arange(-30,130.1,.5);fx,fy=np.arange(-6.25,15.26,.25),np.arange(-30,130.1,.25)
-def grid(ax_,ay):Zg,Xg,Yg=np.meshgrid(GH,ax_,ay,indexing='ij');q=np.stack([Xg,Yg,Zg],-1).reshape(-1,3);q[:,2]+=hill(q[:,1])+np.where(np.abs(q[:,0])>3.75,.1,0);return q
+GH=np.array([.12,.55,1.,1.45,1.9]);g0,g1,g2,g3=SEC['grid'];gx,gy=np.arange(g0,g1,.5),np.arange(g2,g3,.5);fx,fy=np.arange(g0,g1,.25),np.arange(g2,g3,.25)
+def grid(ax_,ay):Zg,Xg,Yg=np.meshgrid(GH,ax_,ay,indexing='ij');q=np.stack([Xg,Yg,Zg],-1).reshape(-1,3);up=np.where(np.abs(q[:,0])>3.75,.1,0);q=world(q,SEC['M'],SEC['t']);q[:,2]+=up;return q
 q=grid(gx,gy);DIR=np.array([[0,0,1],[1,0,.15],[-1,0,.15],[0,1,.15],[0,-1,.15]],float);oA,PA_,nA=cloud('PA',np.tile(q,(5,1)),nz_(np.repeat(DIR,len(q),0)),MP);oB,PB_,nB=cloud('PB',grid(fx,fy),np.tile(SUN,(len(fx)*len(fy)*5,1)),MP);print('grid',nA,nB,len(gx),len(gy),len(fx),len(fy))
 for oo in(oA,oB):
     for a in('diffuse','glossy','transmission','shadow','volume_scatter'):setattr(oo,'visible_'+a,False)
@@ -162,4 +181,4 @@ for m in(MLM,MP):
     nt.links.new(c.outputs[0],nt.nodes[m['d']].inputs['Normal'])
 res['Lsun']=bake(oL,LMS,NS,{'DIRECT'})[...,0];res['Psun']=bake(oP,PS,32,{'DIRECT'},0)[...,0]
 res['Bsun']=bake(oB,PB_,16,{'DIRECT'},0)[...,0];res['gs']=np.array([len(gx),len(gy),len(fx),len(fy)])
-np.savez(S+f'/out/bake_{Q}.npz',**res);pickle.dump(dict(LM=LM,VL=VL,sz=sz,rot=rot,pos=pos,LMS=LMS,PS=PS,SUN=SUN,isl=isl),open(S+f'/out/scene_{Q}.pkl','wb'));print('total',time.time()-t0)
+res['g0']=np.array([g0,g2]);np.savez(S+f'/out/bake_{Q}_{T_}.npz',**res);pickle.dump(dict(LM=LM,VL=VL,sz=sz,rot=rot,pos=pos,LMS=LMS,PS=PS,SUN=SUN,isl=isl),open(S+f'/out/scene_{Q}_{T_}.pkl','wb'));print('total',time.time()-t0)

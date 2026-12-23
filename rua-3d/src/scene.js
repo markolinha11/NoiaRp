@@ -7,21 +7,24 @@ const MAT = { // roughness multiplier, normal strength, textured?
   asphalt:[1,1.3,1], asphalt2:[1.3,.9,1], cement:[1,1,1], concrete:[1,.9,1], plaster:[1,.9,1], brick:[1,1.4,1], roof:[1,1.5,1], rust:[.9,1,1], dirt:[1,1.3,1],
   sand:[1,1,1], facade:[.75,1,1], floor:[.9,1,1], bark:[1,1.2,1], wood:[.8,.6,1], metal:[.42,0,0], gloss:[.26,0,0], flat:[.75,0,0], glass:[.06,0,0], prop:[.7,0,1], leaf:[.62,0,1] };
 
-export async function loadStreet(renderer, base = './', opt = {}) {
+export async function loadCity(renderer, base = './', opt = {}) {
   const scene = new THREE.Scene();
   const cfg = await (await fetch(base + 'scene.json')).json();
   const sunDir = new THREE.Vector3(...cfg.sun), sunCol = new THREE.Color().setRGB(...cfg.sunColor);
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const tl = new THREE.TextureLoader(opt.manager);
-  const tex = async (f, srgb, wrap = true, flip = true) => { const t = await tl.loadAsync(base + 'tex/' + f); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; if (wrap) t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso; t.flipY = flip; return t; };
+  const cache = {}, tex = (...a) => cache[a] ??= tex_(...a);
+  const tex_ = async (f, srgb, wrap = true, flip = true) => { const t = await tl.loadAsync(base + 'tex/' + f); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; if (wrap) t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso; t.flipY = flip; return t; };
   // phones with little memory get the 4096 mask at half size
-  const half = t => { if (!opt.lowMem) return t; const c = document.createElement('canvas'); c.width = c.height = 2048; c.getContext('2d').drawImage(t.image, 0, 0, 2048, 2048); t.image = c; t.needsUpdate = true; return t; };
-  const [gltf, env, ind, mask, sky] = await Promise.all([new GLTFLoader(opt.manager).loadAsync(base + 'rua.glb'), new HDRLoader(opt.manager).loadAsync(base + 'env.hdr'), tex('lm_ind.webp', false, false, false), tex('lm_mask.webp', false, false, false).then(t => half(t)), tex('sky.jpg', false)]);
+  const half = t => { if (!opt.lowMem || t.image.width < 3000) return t; const c = document.createElement('canvas'); c.width = c.height = 2048; c.getContext('2d').drawImage(t.image, 0, 0, 2048, 2048); t.image = c; t.needsUpdate = true; return t; };
+  const [env, sky] = await Promise.all([new HDRLoader(opt.manager).loadAsync(base + 'env.hdr'), tex('sky.jpg', false)]);
   env.mapping = THREE.EquirectangularReflectionMapping;
   const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromEquirectangular(env).texture;
   const light = new THREE.DirectionalLight(sunCol, 1); light.position.copy(sunDir).multiplyScalar(50); scene.add(light);
-  const U = { uInd:{value:ind}, uMask:{value:mask}, uEnc:{value:cfg.enc}, uSun:{value:sunDir}, uSunCol:{value:sunCol}, uTime:{value:0}, uHaze:{value:.0034}, uIndGain:{value:1.12} };
+  const US = { uEnc:{value:cfg.enc}, uSun:{value:sunDir}, uSunCol:{value:sunCol}, uTime:{value:0}, uHaze:{value:.0034}, uIndGain:{value:1.12} };
 
+  async function loadSector(k) {
+  const [gltf, ind, mask] = await Promise.all([new GLTFLoader(opt.manager).loadAsync(base + `rua_${k}.glb`), tex(`lm_ind_${k}.webp`, false, false, false), tex(`lm_mask_${k}.webp`, false, false, false).then(half)]), U = { ...US, uInd: { value: ind }, uMask: { value: mask } };
   await Promise.all(gltf.scene.children.map(async m => {
     const lm = m.name[0] === 'L' && m.name[1] === '_', name = m.name.slice(2), [ro, ns, tx] = MAT[name], leaf = name === 'leaf';
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: ro, metalness: 0 });
@@ -87,8 +90,9 @@ export async function loadStreet(renderer, base = './', opt = {}) {
     };
     m.material = mat; m.matrixAutoUpdate = false; m.receiveShadow = lm || ['cement', 'sand', 'dirt', 'asphalt2'].includes(name);
   }));
-  scene.add(gltf.scene);
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(400, 48, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { t:{value:sky}, uSun:U.uSun },
+  gltf.scene.userData.textures = [ind, mask]; return gltf.scene;
+  }
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(400, 48, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { t:{value:sky}, uSun:US.uSun },
     vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
     fragmentShader: `varying vec3 d; uniform sampler2D t; uniform vec3 uSun;
       #include <common>
@@ -99,27 +103,58 @@ export async function loadStreet(renderer, base = './', opt = {}) {
         #include <colorspace_fragment>
       }` }));
   dome.renderOrder = 10; dome.material.depthTest = true; dome.onBeforeRender = (r, s, cam) => dome.position.copy(cam.position); dome.frustumCulled = false; scene.add(dome);
-  return { scene, uniforms: U, cfg, light, sunDir };
+  return { scene, uniforms: US, cfg, light, sunDir, loadSector };
 }
 
-// Light volume: how bright the air is, and whether the sun reaches it, every 25 cm. Moving things read it per pixel.
-export async function loadAir(base = './') {
-  const im = await new THREE.ImageLoader().loadAsync(base + 'tex/ar.png'), H = 5, W = im.width / 3, D = im.height / H, c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
+// Light volume: how bright the air is, and whether the sun reaches it, every 25 cm. One per sector.
+export async function loadAir(base, k) {
+  const [im, inf] = await Promise.all([new THREE.ImageLoader().loadAsync(base + `tex/ar_${k}.png`), fetch(base + `ar_${k}.json`).then(r => r.json())]), H = 5, W = im.width / 3, D = im.height / H, c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
   const x = c.getContext('2d', { willReadFrequently: true, colorSpace: 'srgb' }); x.drawImage(im, 0, 0); const p = x.getImageData(0, 0, c.width, c.height).data;
   const a = new Uint8Array(W * D * H * 4), b = new Uint8Array(W * D * H * 4);
-  for (let j = 0; j < D * H; j++) for (let i = 0; i < W; i++) { const o = (j * W + i) * 4, s = (j * im.width + i) * 4, u = s + W * 4, v = u + W * 4; for (let k = 0; k < 3; k++) { a[o + k] = p[s + k]; b[o + k] = p[u + k]; } a[o + 3] = p[v]; b[o + 3] = 255; }
+  for (let j = 0; j < D * H; j++) for (let i = 0; i < W; i++) { const o = (j * W + i) * 4, s = (j * im.width + i) * 4, u = s + W * 4, v = u + W * 4; for (let q = 0; q < 3; q++) { a[o + q] = p[s + q]; b[o + q] = p[u + q]; } a[o + 3] = p[v]; b[o + 3] = 255; }
   const mk = d => { const t = new THREE.Data3DTexture(d, W, D, H); t.minFilter = t.magFilter = THREE.LinearFilter; t.unpackAlignment = 1; t.needsUpdate = true; return t; };
-  return { uA: { value: mk(a) }, uB: { value: mk(b) }, uDim: { value: new THREE.Vector3(W, D, H) } };
+  return { a: mk(a), b: mk(b), dim: [W, D, H], g0: inf.g0 };
 }
-export function patchDynamic(mat, air, U, ground, hazeless) {
+// each moving thing has its own set, pointed at the sector it is in
+export const newAir = () => ({ uA: { value: null }, uB: { value: null }, uDim: { value: new THREE.Vector3(1, 1, 1) }, uO: { value: new THREE.Vector4() }, uRot: { value: 0 }, uGround: { value: 0 } });
+export function setAir(air, vol, st) { if (!vol) return; air.uA.value = vol.a; air.uB.value = vol.b; air.uDim.value.set(...vol.dim); air.uO.value.set(st.o[0], st.o[1], vol.g0[0], vol.g0[1]); air.uRot.value = st.rot; }
+export function patchDynamic(mat, air, U, paint) {
+  if (paint) { mat.defines = { ...mat.defines, CAR: 1 }; }
+  mat.customProgramCacheKey = () => paint ? 'car' : 'dyn';
   mat.onBeforeCompile = s => {
-    Object.assign(s.uniforms, air, U, { uGround: ground });
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWc;').replace('#include <project_vertex>', '#include <project_vertex>\nvWc = (modelMatrix*vec4(transformed,1.)).xyz;');
+    Object.assign(s.uniforms, air, U, paint ? { uPaint: { value: paint } } : {});
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
+      varying vec3 vWc;
+      #ifdef CAR
+        varying vec2 vC;
+      #endif`).replace('#include <project_vertex>', `#include <project_vertex>
+      vWc = (modelMatrix*vec4(transformed,1.)).xyz;
+      #ifdef CAR
+        vC = uv;
+      #endif`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vWc; uniform highp sampler3D uA, uB; uniform vec3 uDim; uniform float uGround, uEnc, uIndGain; vec3 gInd; float gSun;`)
-      .replace('#include <lights_fragment_begin>', `{ vec3 q = vec3((-vWc.z+30.)/.25, (vWc.x+6.25)/.25, (vWc.y-uGround-.12)/.45); q = (q+.5)/uDim; vec4 a = texture(uA, q); vec3 b = texture(uB, q).rgb;
+      varying vec3 vWc; uniform highp sampler3D uA, uB; uniform vec3 uDim; uniform vec4 uO; uniform float uRot, uGround, uEnc, uIndGain; vec3 gInd; float gSun;
+      #ifdef CAR
+        varying vec2 vC; uniform vec3 uPaint;
+      #endif`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      #ifdef CAR
+        diffuseColor.rgb *= mix(vec3(1.), uPaint, step(.5, vC.x));
+      #endif`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+      #ifdef CAR
+        roughnessFactor = vC.y;
+      #endif`)
+      .replace('#include <lights_fragment_begin>', `{ vec2 p = vec2(vWc.x, -vWc.z)-uO.xy; vec2 l = uRot > .5 ? vec2(-p.y, p.x) : p; vec3 q = vec3((l.y-uO.w)/.25, (l.x-uO.z)/.25, (vWc.y-uGround-.12)/.45); q = (q+.5)/uDim; vec4 a = texture(uA, q); vec3 b = texture(uB, q).rgb;
         vec3 wn = inverseTransformDirection(normal, viewMatrix); vec3 li = mix(a.rgb*.92, b, clamp(wn.y*.5+.5,0.,1.)); gInd = li*li*uEnc*uIndGain; gSun = a.a; }
         ` + THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= gSun;'))
-      .replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps.replace('irradiance += getIBLIrradiance( geometryNormal );', 'irradiance += gInd * PI;') + '\nradiance *= clamp(dot(gInd, vec3(.33)), 0., 1.)*.6;');
+      .replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps.replace('irradiance += getIBLIrradiance( geometryNormal );', 'irradiance += gInd * PI;') + `
+        { float oc = clamp(dot(gInd, vec3(.33)), 0., 1.);
+        #ifdef CAR
+          radiance = min(radiance*mix(clamp(oc*1.3,0.,1.), 1., .2)*.3, vec3(.5)); reflectedLight.directSpecular *= .2;
+        #else
+          radiance *= oc*.6;
+        #endif
+        }`);
   };
 }

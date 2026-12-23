@@ -15,3 +15,8 @@ Biblioteca: three.js (licença MIT).
 - **Corpo, esqueleto e pesos:** malha base do MakeHuman (CC0). Pele, cabelo, roupas, boné e tênis feitos para este projeto.
 - **Tecidos:** cotton_jersey e denim_fabric, do Poly Haven (CC0).
 - **Andar e correr:** captura de movimento da CMU Graphics Lab (mocap.cs.cmu.edu), de uso livre, incluindo comercial.
+
+## Carros, comércio e ruas novas
+
+- Forma dos carros, fachadas, letreiros e ruas feitas para este projeto. Os nomes do comércio são inventados.
+- Som do motor, buzina, passos e pássaros gerado por código, sem gravações.
