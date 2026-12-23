@@ -19,15 +19,16 @@ def surf(q,mat,tint,z=.15,ty=1,cut=True):
 road_t,cem,grs,grs2=(.6,.585,.565),(.74,.72,.68),(.92,1.,.85),(.78,.92,.72)
 gut=blk_.buffer(.45).union(LIM.exterior.buffer(.45)).intersection(LIM).difference(blk_);surf(gut,'cement',(.7,.68,.63),0,0);surf(LIM.difference(blk_).difference(gut),'asphalt',road_t,0,0)
 APR=unary_union([Bx(a,-56,b,SY+6.4) for a,b in GR['S']]+[Bx(a,152,b,NY+6.4) for a,b in GR['N']]).buffer(.6,join_style=2).buffer(-.6,join_style=2)
-MEU={(25,32),(25,37)};CAL=unary_union([Bx(300,-10.6,312,.6),Bx(292.3,-58,312,-29.6)]);LOTS=[];lk=('mato','mato','grama','mato','dirt','mato')
+MEU={(25,32),(25,37),(108,24),(108,25),(108,26)};CAL=unary_union([Bx(300,-10.6,312,.6),Bx(292.3,-58,312,-29.6)]);GIR=lambda x0,y0,x1,y1:Polygon([tuple(MH@V(a,b)+TH) for a,b in((x0,y0),(x1,y0),(x1,y1),(x0,y1))]);CAL=CAL.union(GIR(-6.6,-.02,-3.6,5.3)).union(GIR(-6.6,WH,-3.6,3*WH+.1)).difference(GIR(-5.35,2*WH+WH/2-1.25,-4.3,2*WH+WH/2+1.55));LOTS=[];lk=('mato','mato','grama','mato','dirt','mato')
 NOVO=None
 for n,b in QB.items():
     if n>100 and NOVO is None:NOVO=R.bit_generator.state;R.bit_generator.state=np.random.default_rng(91).bit_generator.state
-    c,i=b['curb'],b['inner'];pv=c.difference(i);e1,e2=c.buffer(-.13),c.buffer(-1.05);surf(pv.difference(e1),'concrete',(.78,.76,.71),.158);st=pv.intersection(e1).difference(e2);ap_=APR.union(CAL) if n==25 else APR;surf(st.difference(ap_),'grama',grs,ty=2);surf(st.intersection(ap_),'cement',cem);surf(pv.intersection(e2),'cement',cem)
+    c,i=b['curb'],b['inner'];pv=c.difference(i);e1,e2=c.buffer(-.13),c.buffer(-1.05);surf(pv.difference(e1),'concrete',(.78,.76,.71),.158);st=pv.intersection(e1).difference(e2);ap_=APR.union(CAL) if n in(25,108) else APR;surf(st.difference(ap_),'grama',grs,ty=2);surf(st.intersection(ap_),'cement',cem);surf(pv.intersection(e2),'cement',cem)
     rest=i;sep=unary_union([q.exterior.buffer(.055,join_style=2) for q in b['lots']]).intersection(i) if b['lots'] else Polygon()
     for j,q in enumerate(b['lots']):
         m_=lk[(j*7+n*5+j//3)%6];t=R.uniform(.82,1.08)
         if (n,j+1) in MEU:m_='cement'
+        if (n,j+1)==(108,27):m_='grama';t*=1.15
         surf(q.difference(sep).difference(APR),m_,dict(mato=(.95*t,.93*t,.82*t),grama=(.9*t,.92*t,.8*t),cement=(.62,.6,.57),dirt=(.95*t,.85*t,.78*t))[m_],ty=dict(cement=1,dirt=3,mato=5,grama=2)[m_])
         if q.difference(CUT).area>.65*q.area:LOTS.append((n,j+1,q,c))
     surf(sep.difference(APR),'concrete',(.86,.84,.8));surf(i.intersection(APR),'cement',cem);rest=rest.difference(unary_union(b['lots']+[sep]).buffer(.001))
@@ -109,11 +110,11 @@ for n,j,q,c in LOTS:
             k=(round(b_[0]*2),round(b_[1]*2))
             if any((k[0]+x,k[1]+y) in stk for x in(-1,0,1) for y in(-1,0,1)) or CUT.buffer(.3).contains(Point(b_)):continue
             stk.add(k)
-            if n==25 and any(QB[25]['lots'][w-1].buffer(.3).contains(Point(b_)) for _,w in MEU):continue
+            if n in(25,108) and any(QB[k_]['lots'][w-1].buffer(.3).contains(Point(b_)) for k_,w in MEU if k_==n):continue
             on(b_[0],b_[1]).box(V(b_[0]-.045,b_[1]-.045,.1),V(b_[0]+.045,b_[1]+.045,.55),'concrete',(.95,.94,.9),f='xXyYZ')
     if not f:continue
     a,b_=max(f,key=lambda e:np.linalg.norm(e[1]-e[0]));m_=(a+b_)/2;ne=np.array(nearest_points(ext,Point(m_))[0].coords[0]);o=nz(ne-m_);p=m_-o*.45;e=V(-o[1],o[0],0)
-    on(p[0],p[1]) if (n,j) not in MEU else globals().update(g=Geo());g.box(V(p[0]-.02,p[1]-.02,.1),V(p[0]+.02,p[1]+.02,1.),'metal',(.5,.5,.5),f='xXyY');O=V(o[0],o[1],0)*.03;plate(V(*p,1.12)+O,e,.5,.19,cellL(n-1) if n<100 else cellS(n-101));plate(V(*p,.93)+O,e,.5,.19,cellL(39+j) if n<100 else cellS(38+j))
+    on(p[0],p[1]) if (n,j) not in MEU|{(108,27)} else globals().update(g=Geo());g.box(V(p[0]-.02,p[1]-.02,.1),V(p[0]+.02,p[1]+.02,1.),'metal',(.5,.5,.5),f='xXyY');O=V(o[0],o[1],0)*.03;plate(V(*p,1.12)+O,e,.5,.19,cellL(n-1) if n<100 else cellS(n-101));plate(V(*p,.93)+O,e,.5,.19,cellL(39+j) if n<100 else cellS(38+j))
     for h in f[:1]+f[-1:]:
         for w in h:
             ne=np.array(nearest_points(ext,Point(w))[0].coords[0]);o=nz(ne-w);t=ne-o*.62;k=Point(t)
@@ -124,7 +125,7 @@ R.bit_generator.state=NOVO
 for xs,y in((GR['S'],-55.0),(GR['N'],152.65)):
     for a,b_ in xs:
         for x in(a+.3,b_-.3)[:1 if b_-a<11 else 2]:TREES.append((x,y,int(R.integers(5)),1.,.15))
-TREES=[q for q in TREES if not CAL.buffer(-.4).contains(Point(q[0],q[1]))];STN=len(TREES)
+TREES=[q for q in TREES if not CAL.buffer(-.4).contains(Point(q[0],q[1])) and not GIR(-6.6,-.5,-3.6,3*WH+16).contains(Point(q[0],q[1]))];STN=len(TREES)
 for x,y,r in json.load(open(S+'/out/arv.json')):   # as drawn on the plan
     if r<3.2:TREES.append((x,y,int(R.integers(5)),float(R.uniform(.7,.95)),.15))
     else:TREES.append((x,y,5+int(R.integers(3)),float(np.clip(r/5.,.75,1.6)),.15))
@@ -198,6 +199,8 @@ CARN=[]
 for k,f_,sd in(('A3',.3,1),('A6',.6,-1),('L1',.25,1),('L1',.7,-1),('B3',.4,1),('B6',.3,-1),('S3',.5,1),('S5',.35,-1),('S8',.6,1),('B1',.3,1)):
     l=_D['ST'][k];c=np.array(l.interpolate(f_,normalized=True).coords[0]);e=np.array(l.interpolate(f_+.01,normalized=True).coords[0])-c;e/=np.linalg.norm(e);p=c+np.array([e[1],-e[0]])*2.65*sd;CARN.append((float(p[0]),float(p[1]),math.atan2(e[0],-e[1])+(0 if sd>0 else math.pi),[(.62,.62,.6),(.05,.09,.2),(.13,.013,.012),(.3,.31,.32),(.02,.09,.05)][len(CARN)%5]))
 # street name signs
+_q=MH@V(-4.5,3*WH+8.6)+TH;on(*_q);g.tube([V(*_q,.1),V(*_q,2.75)],.03,'metal',(.55,.56,.57),6);CIR.append([round(float(_q[0]),2),round(float(_q[1]),2),.08])
+for s_ in(1,-1):E_=V(*MH[:,1],0)*s_;plate(V(*_q,2.62)+np.cross(E_,Z)*.034,E_,.95,.22,(1024/2048,1-848/1024,1408/2048,1-768/1024),False)
 def sign(n,cor,l):   # at the rounded corner of a block: names along x and along y
     c=QB[n]['curb'];b=c.bounds;co=(b[0] if 'w' in cor else b[2],b[3] if 'n' in cor else b[1]);ne=np.array(nearest_points(c.exterior,Point(co))[0].coords[0]);o=nz(np.array(co)-ne);p=ne-o*.5;on(p[0]);g.tube([V(*p,.1),V(*p,2.75)],.03,'metal',(.55,.56,.57),6);CIR.append([round(p[0],2),round(p[1],2),.08])
     for i,(t,e) in enumerate(l):
@@ -336,7 +339,7 @@ fill(im,Point(*LAG).buffer(r0),col['grama'],k);fill(im,Point(*LAG).buffer(15),(1
 fill(im,Bx(-3.75,-30,3.75,130).union(Bx(48.25,-30,55.75,130)),(77,75,75),k)
 for x in(0,52):fill(im,Bx(x-6.3,-30,x-3.75,130).union(Bx(x+3.75,-30,x+6.3,130)),(191,202,207),k);[fill(im,Bx(x+a,y+.3,x+a+13,y+9.7),(118,140,168) if (y//10+i)%2 else (92,112,150),k) for i,a in enumerate((-19.3,6.3)) for y in range(-30,130,10)]
 for h,y0,y1 in((GR['S'],SY+6.3,SY+19),(GR['N'],NY+6.3,NY+19)):[fill(im,Bx(a+i*10+.3,y0,a+i*10+9.7,y1),(105,125,160),k) for a,b_ in h for i in range(int((b_-a)/10+.5))]
-for _,w in MEU:fill(im,QB[25]['lots'][w-1].buffer(-.3),(105,125,160),k)
+for k_,w in MEU:fill(im,QB[k_]['lots'][w-1].buffer(-.3),(105,125,160),k)
 for x,y,*_ in TREES:
     cv2.circle(im,(int((x-RX)*k),int((y-RY)*k)),3,(50,92,64),-1,cv2.LINE_AA)
 cv2.imwrite(S+'/out/tex/radar.webp',im[::-1],[cv2.IMWRITE_WEBP_QUALITY,80])
@@ -350,6 +353,7 @@ for i in range(80):
 for i in range(39+80):
     x,y=1024+i%8*128,i//8*48;t=NOME.get(101+i,'').replace('SV1 QUADRA','SETVALLEY 1  QD').replace('SV2 QUADRA','SETVALLEY 2  QD') if i<39 else 'LOTE %d'%(i-38);bg,fg=((22,84,52),(240,240,235)) if i<39 else((240,240,235),(20,20,22));dr.rectangle((x,y,x+127,y+47),fill=bg);l_=t.split('  ')
     for m_,t in enumerate(l_):f=fo(15 if len(l_)>1 else 19);w=dr.textlength(t,font=f);dr.text((x+64-w/2,y+(6+19*m_ if len(l_)>1 else 12)),t,font=f,fill=fg)
+dr.rectangle((1024,768,1407,847),fill=(18,50,118));dr.rectangle((1028,772,1403,843),outline=(240,240,240),width=2);f=fo(32);w=dr.textlength('RUA IZAURA BERTI',font=f);dr.text((1216-w/2,790),'RUA IZAURA BERTI',font=f,fill=(245,245,245))
 for i,t in enumerate(NM):
     x,y=i%4*256,512+i//4*64;dr.rectangle((x,y,x+255,y+63),fill=(20,52,120));dr.rectangle((x+3,y+3,x+252,y+60),outline=(235,235,235),width=2);f=fo(20 if len(t)<18 else 18);w=dr.textlength(t,font=f);dr.text((x+128-w/2,y+20),t,font=f,fill=(245,245,245))
 im.save(S+'/out/tex/placa_d.jpg',quality=90)

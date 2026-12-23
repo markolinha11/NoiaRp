@@ -4,7 +4,7 @@ from mathutils import Matrix
 from geo import *
 S=sys.argv[1];Q=sys.argv[2] if len(sys.argv)>2 else 'draft'
 T_=sys.argv[3]
-RAWT=T_[0]=='M' and T_!='MV';LMS,INDS,NS,NI={'M0':(2048,1024,14,40),'M1':(2048,1024,16,48),'M2':(2048,1024,14,40),'M3':(2048,1024,14,40),'M4':(2048,1024,14,40),'MV':(64,32,4,4),'T':(256,128,24,96),'A':(4096,2048,18,64),'B':(3072,1536,18,48),'S':(2048,1024,18,48),'Q':(2048,1024,18,48),'N':(2048,1024,18,48)}[T_]
+RAWT=T_[0]=='M' and T_!='MV';LMS,INDS,NS,NI={'M0':(2048,1024,14,40),'M1':(2048,1024,16,48),'M2':(2048,1024,14,40),'M3':(2048,1024,14,40),'M4':(2048,1024,14,40),'MV':(64,32,4,4),'T':(256,128,24,96),'A':(4096,2048,18,64),'B':(3072,1536,18,48),'S':(2048,1024,18,48),'Q':(2048,1024,18,48),'H':(2048,1024,18,48),'N':(2048,1024,18,48)}[T_]
 if Q!='final':LMS//=2;INDS//=2;NS,NI=5,8
 SECT,LAMPS,INST=pickle.load(open(S+'/out/geo.pkl','rb'));mean=json.load(open(S+'/out/mean.json'));t0=time.time()
 mean.update(metal=[1,1,1],flat=[1,1,1],gloss=[1,1,1],glass=[1,1,1],leaf=[1,1,1],prop=[.35,.33,.3],fibro=[.4,.4,.4],grass=[.2,.25,.1],ramos=[.12,.1,.08])
@@ -168,10 +168,11 @@ GH=np.array([.22,.64,1.06,1.48,1.9,3.2,4.5,5.8,7.1]);g0,g1,g2,g3=SEC['grid'];VOL
 if T_=='MV':g0,g1,g2,g3=-852,660,-888,182;GH=np.array([.3,1.6])
 sa,sb=(4,1) if T_=='MV' else(.5,.25);gx,gy=np.arange(g0,g1,sa),np.arange(g2,g3,sa);fx,fy=np.arange(g0,g1,sb),np.arange(g2,g3,sb)
 def grid(ax_,ay):Zg,Xg,Yg=np.meshgrid(GH,ax_,ay,indexing='ij');q=np.stack([Xg,Yg,Zg],-1).reshape(-1,3);return world(q,SEC['M'],SEC['t'])
-SO=np.array([(q+[0,0,0]) if len(q)==6 else q for k in SECT if k.get('col') for q in k['col']['solids']],float)
+so_=lambda k:np.array([(q+[0,0,0]) if len(q)==6 else q for q in k['col']['solids']],float).reshape(-1,9)
+SO=np.concatenate([so_(k) for k in SECT if k.get('col') and not k['col'].get('giro')]);SG=[(k['M'],k['t'],so_(k)) for k in SECT if k.get('col') and k['col'].get('giro')]
 def free(P):   # sample points that are not inside a wall or a house
     z=P[:,2]-hill(P[:,1]);ok=np.ones(len(P),bool)
-    for q in SO:
+    for P,q in [(P,q) for q in SO]+[(L_,q) for M_,t_,Q_ in SG for L_ in(np.column_stack([(P[:,:2]-t_)@M_,P[:,2]]),) for q in Q_]:
         m=(P[:,0]>q[0])&(P[:,0]<q[1])&(P[:,1]>q[2])&(P[:,1]<q[3])&(z>q[4]);
         if m.any():top=q[5] if q[8]==0 else q[5]-np.abs(P[m][:,int(q[6])]-q[7])*q[8];i=np.where(m)[0];ok[i[z[i]<top]]=False
     return ok

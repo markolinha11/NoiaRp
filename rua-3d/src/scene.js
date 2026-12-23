@@ -100,7 +100,7 @@ export async function loadCity(renderer, base = './', opt = {}) {
           vec3 hz = mix(vec3(.50,.55,.64), vec3(2.2,1.2,.52), pow(s,5.)*.75+.12); gl_FragColor.rgb = mix(gl_FragColor.rgb, hz, f); }`);
     };
     return mat; };
-  await Promise.all(gltf.scene.children.map(async m => { const key = m.name.split('~')[0]; m.material = await (made[key] ??= make(key)); m.matrixAutoUpdate = false; if (key[0] === 'V' && 'ABSNQ'.includes(k)) { m.geometry.computeBoundingSphere(); m.userData.far = ({ flat: 75, prop: 80, wood: 170, bark: 120, dirt: 60, sand: 60, asphalt2: 70, cement: 90, glass: 170, gloss: 170, metal: 190, leaf: 260 })[key.slice(2)] || 300; } else if (key[0] === 'V' && k[0] === 'M') { m.geometry.computeBoundingSphere(); m.userData.rad = m.geometry.boundingSphere.radius; m.userData.far = { flat: 150, metal: 110, placa: 70, concrete: 170 }[key.slice(2)] || 130; } m.receiveShadow = key[0] === 'L' || ['V_cement', 'V_sand', 'V_dirt', 'V_asphalt2'].includes(key); }));
+  await Promise.all(gltf.scene.children.map(async m => { const key = m.name.split('~')[0]; m.material = await (made[key] ??= make(key)); m.matrixAutoUpdate = false; if (key[0] === 'V' && 'ABSNQH'.includes(k)) { m.geometry.computeBoundingSphere(); m.userData.far = ({ flat: 75, prop: 80, wood: 170, bark: 120, dirt: 60, sand: 60, asphalt2: 70, cement: 90, glass: 170, gloss: 170, metal: 190, leaf: 260 })[key.slice(2)] || 300; } else if (key[0] === 'V' && k[0] === 'M') { m.geometry.computeBoundingSphere(); m.userData.rad = m.geometry.boundingSphere.radius; m.userData.far = { flat: 150, metal: 110, placa: 70, concrete: 170 }[key.slice(2)] || 130; } m.receiveShadow = key[0] === 'L' || ['V_cement', 'V_sand', 'V_dirt', 'V_asphalt2'].includes(key); }));
   gltf.scene.userData.textures = [ind, mask]; return gltf.scene;
   }
   const dome = new THREE.Mesh(new THREE.SphereGeometry(870, 48, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { t:{value:sky}, uSun:US.uSun },
@@ -128,7 +128,7 @@ export async function loadAir(base, k) {
 }
 // each moving thing has its own set, pointed at the sector it is in
 export const newAir = () => ({ uA: { value: null }, uB: { value: null }, uDim: { value: new THREE.Vector3(1, 1, 1) }, uO: { value: new THREE.Vector4() }, uRot: { value: 0 }, uCel: { value: new THREE.Vector3(.25, 0, 0) }, uGround: { value: 0 } });
-export function setAir(air, vol, st) { if (!vol) return; air.uA.value = vol.a; air.uB.value = vol.b; air.uDim.value.set(...vol.dim); air.uO.value.set(st.o[0], st.o[1], vol.g0[0], vol.g0[1]); air.uRot.value = st.rot; air.uCel.value.set(vol.cel, vol.hz[0], vol.hz[1]); }
+export function setAir(air, vol, st) { if (!vol) return; air.uA.value = vol.a; air.uB.value = vol.b; air.uDim.value.set(...vol.dim); air.uO.value.set(st.o[0], st.o[1], vol.g0[0], vol.g0[1]); air.uRot.value = st.ang === undefined ? st.rot : 10 + st.ang; air.uCel.value.set(vol.cel, vol.hz[0], vol.hz[1]); }
 export function patchDynamic(mat, air, U, paint) {
   if (paint) { mat.defines = { ...mat.defines, CAR: 1 }; }
   mat.customProgramCacheKey = () => paint ? 'car' : 'dyn';
@@ -156,7 +156,7 @@ export function patchDynamic(mat, air, U, paint) {
       #ifdef CAR
         roughnessFactor = vC.y;
       #endif`)
-      .replace('#include <lights_fragment_begin>', `{ vec2 p = vec2(vWc.x, -vWc.z)-uO.xy; vec2 l = uRot > .5 ? vec2(-p.y, p.x) : p; float h = vWc.y-uGround; vec3 q = vec3((l.y-uO.w)/uCel.x, (l.x-uO.z)/uCel.x, uCel.z > 0. ? clamp((h-uCel.y)/uCel.z,0.,1.) : h < 1.9 ? (h-.22)/.42 : 4.+(h-1.9)/1.3); q = (q+.5)/uDim; vec4 a = texture(uA, q); vec3 b = texture(uB, q).rgb;
+      .replace('#include <lights_fragment_begin>', `{ vec2 p = vec2(vWc.x, -vWc.z)-uO.xy; vec2 l = uRot > 5. ? vec2(cos(uRot-10.)*p.x+sin(uRot-10.)*p.y, cos(uRot-10.)*p.y-sin(uRot-10.)*p.x) : uRot > .5 ? vec2(-p.y, p.x) : p; float h = vWc.y-uGround; vec3 q = vec3((l.y-uO.w)/uCel.x, (l.x-uO.z)/uCel.x, uCel.z > 0. ? clamp((h-uCel.y)/uCel.z,0.,1.) : h < 1.9 ? (h-.22)/.42 : 4.+(h-1.9)/1.3); q = (q+.5)/uDim; vec4 a = texture(uA, q); vec3 b = texture(uB, q).rgb;
         vec3 wn = inverseTransformDirection(normal, viewMatrix); vec3 li = mix(a.rgb*.92, b, clamp(wn.y*.5+.5,0.,1.)); gInd = li*li*uEnc*uIndGain; gSun = a.a; }
         ` + THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= gSun;'))
       .replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps.replace('irradiance += getIBLIrradiance( geometryNormal );', 'irradiance += gInd * PI;') + `

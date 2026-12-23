@@ -21,8 +21,8 @@ async function boot(saved) {
   const lowMem = r.capabilities.maxTextureSize < 4096 || (navigator.deviceMemory || 8) <= 4;
   const [city, info, chao, mapa] = await Promise.all([loadCity(r, './', { manager: man, lowMem }), fetch('./cidade.json').then(x => x.json()), loadGround('./'), new THREE.ImageLoader().loadAsync('./tex/radar.webp')]);
   const { scene, uniforms: U, light, sunDir } = city, world = new World(info, chao), secs = {}, vols = {}, airP = newAir(), airB = newAir();
-  const HS = { A: [-26, 26, -30, 130], B: [26, 78, -30, 130], S: [-46, 98, -64, -30], N: [-20, 50, 142, 174], Q: [286, 323, -62, 6] }, PLANE = { o: [0, 0], rot: 0 };
-  const zone = (x, y) => { for (const k in HS) { const q = HS[k]; if (vols[k] && x > q[0] && x < q[1] && y > q[2] && y < q[3]) return k; } return 'M'; }, light3d = (air, x, y) => { const k = zone(x, y); setAir(air, vols[k], k === 'M' ? PLANE : info.sectors[k].street); };
+  const HS = { A: [-26, 26, -30, 130], B: [26, 78, -30, 130], S: [-46, 98, -64, -30], N: [-20, 50, 142, 174], Q: [286, 323, -62, 6], H: [50, 135, -330, -233] }, GH = info.sectors.H.giro, inH = (x, y) => { const a = x - GH[0], b = y - GH[1], u = GH[2] * a + GH[3] * b, v = GH[2] * b - GH[3] * a; return u > -25 && u < 7 && v > -7 && v < 44; }, PLANE = { o: [0, 0], rot: 0 };
+  const zone = (x, y) => { for (const k in HS) { const q = HS[k]; if (vols[k] && x > q[0] && x < q[1] && y > q[2] && y < q[3] && (k !== 'H' || inH(x, y))) return k; } return 'M'; }, light3d = (air, x, y) => { const k = zone(x, y); setAir(air, vols[k], k === 'M' ? PLANE : info.sectors[k].street); };
   const sector = async k => { const [g, v] = await Promise.all([city.loadSector(k), HS[k] ? loadAir('./', k) : null]); if (v) vols[k] = v; g.visible = false; scene.add(g); secs[k] = g; return g; };
   const [gt] = await Promise.all([city.loadSector('T'), loadAir('./', 'MV').then(v => { vols.M = v; }), sector('M1')]); secs.M1.visible = true; const green = plant(gt, info, world, scene, vols.M);
   await sector('A'); secs.A.visible = true;
@@ -85,7 +85,7 @@ async function boot(saved) {
     if (mode === 'climb') P.cl.t = t0 > 1.6 ? .3 : t0 > 1.3 ? .3 + (1.6 - t0) * .6 : t0 > .9 ? .48 + (1.3 - t0) * .62 : .73 + (.9 - t0) * .7; hit(420, .09, .16);
   }
   function climbStep(dt, wx, wy) {   // wx, wy: where the person pushes, in street coordinates
-    const c = P.cl, into = -(wx * c.nx + wy * c.ny), lx = c.nx ? 0 : c.ny, ly = c.nx ? -c.nx : 0, side = wx * lx + wy * ly; c.age += dt;   // l: left hand side
+    const c = P.cl, into = -(wx * c.nx + wy * c.ny), lx = c.ny, ly = -c.nx, side = wx * lx + wy * ly; c.age += dt;   // l: left hand side
     if (c.mode === 'hang') {
       P.push = into > .6 ? P.push + dt : 0; let sh = 0;
       if ((I.jump || P.push > .4) && c.age > .22) { c.mode = 'climb'; c.t = 0; hit(300, .12, .12); }
@@ -182,7 +182,7 @@ async function boot(saved) {
   const fit = () => { airP.uGround.value = world.hill(P.y); airB.uGround.value = world.hill(B.y); light3d(airP, P.x, P.y); light3d(airB, B.x, B.y); { const f = 11, t = light.target.position.set(P.x + Math.sin(C.yaw) * f, P.z, -P.y + Math.cos(C.yaw) * f), q = 2 * SH / 2048; t.applyMatrix4(toSun); t.x = Math.round(t.x / q) * q; t.y = Math.round(t.y / q) * q; t.applyMatrix4(fromSun); } light.position.copy(light.target.position).addScaledVector(sunDir, 55); blobP.visible = !D; light.target.updateMatrixWorld();
     { const h = hipB.position, c = Math.cos(P.dir), n = Math.sin(P.dir); blobP.position.set(P.x + h.x * c + h.z * n, P.gy + .012, -P.y - h.x * n + h.z * c); } blobP.scale.setScalar(clamp(1 - (P.z - P.gy) * .6, .3, 1)); blobB.position.set(B.x, world.ground(B.x, B.y) + .012, -B.y); blobB.scale.setScalar(clamp(1.2 - (B.z - world.ground(B.x, B.y)) * .7, .1, 1)); };
   // ---- the other streets arrive while the person already plays
-  let left = 8; const rest = async () => { for (const k of ['S', 'N', 'B', 'M2', 'M0', 'Q', 'M3', 'M4']) for (let i = 0; i < 4; i++) { try { const g = await sector(k); g.ok = false; for (const t of g.userData.textures) { r.initTexture(t); await new Promise(q => setTimeout(q, 60)); } await r.compileAsync(g, cam, scene).catch(() => {}); g.ok = true; for (const c of cars) light3d(c.air, c.x, c.y); left--; break; } catch (e) { console.warn(k, e); await new Promise(q => setTimeout(q, 3000)); } } };
+  let left = 9; const rest = async () => { for (const k of ['S', 'N', 'B', 'M2', 'M0', 'Q', 'M3', 'M4', 'H']) for (let i = 0; i < 4; i++) { try { const g = await sector(k); g.ok = false; for (const t of g.userData.textures) { r.initTexture(t); await new Promise(q => setTimeout(q, 60)); } await r.compileAsync(g, cam, scene).catch(() => {}); g.ok = true; for (const c of cars) light3d(c.air, c.x, c.y); left--; break; } catch (e) { console.warn(k, e); await new Promise(q => setTimeout(q, 3000)); } } };
   // ---- loop with automatic resolution
   let last = 0, acc = 0, fr = 0, ft = 0, slow = 0;
   function frame(t) { const raw = Math.min(.25, (t - last) / 1000 || .016); last = t; acc = Math.min(acc + raw, .1); const h = 1 / 60; if (raw < .012) { step(raw); acc = 0; } else while (acc >= h * .999) { step(h); acc -= h; } if (!playing) C.yaw = Math.PI + Math.sin(t * .00012) * .22; camera(raw); fit(); { const h = P.cl && P.cl.mode === 'hang' ? 1 : 0; if (h !== C.lab) { C.lab = h; $('pular').textContent = h ? 'Subir' : 'Pular'; $('chutar').textContent = h ? 'Soltar' : 'Chutar'; } } if (D) { const v = Math.round(Math.abs(D.vf) * 3.6) + ' km/h'; if ($('vel').textContent !== v) $('vel').textContent = v; } U.uTime.value = t / 1000; r.render(scene, cam); radar();
