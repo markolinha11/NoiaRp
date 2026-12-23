@@ -4,9 +4,6 @@ S=sys.argv[1];g=Geo();SECT=[]
 W0,WC,WL=3.3,3.75,6.3     # gutter, curb, wall line
 Y0,Y1=-20,130
 X,Y,Z=np.eye(3)
-def hill(y):
-    ks=np.arange(-50,171,10.);sl=np.interp(ks,[-30,10,45,75,95,120,170],[.004,.012,.03,.026,-.004,-.04,-.05]);h=np.concatenate([[0],np.cumsum((sl[1:]+sl[:-1])/2*10)]);h-=np.interp(0,ks,h)
-    return np.interp(y,ks,h)
 C=dict(bege='#d8c6a6',areia='#cbb89a',branco='#ece8de',gelo='#dedbd2',terra='#b9785a',ocre='#d3a55c',verde='#a9b89a',azul='#9fb6c4',rosa='#d9a796',cinza='#a5a39e',salmao='#d99c7c',amarelo='#e3c67e',creme='#e8d9b5')
 C={k:srgb(v) for k,v in C.items()}
 def F(s,y0):  # local frame of a lot: u along street, v into the lot, z up
@@ -88,7 +85,7 @@ def gate(s,y0,a,b,h,kind,col,v=.05,z0=.03,seg=.7):
         m=int((b-a)/.9);
     g.box(p((a+b)/2+.12,v-.06,1.0),p((a+b)/2+.15,v-.03,1.25),'metal',(.5,.5,.5))
 def ramp(s,y0,a,b):  # driveway wedge + concrete apron
-    p=F(s,y0);x0=s*WC;x1=s*(W0-.02)
+    p=F(s,y0);x0=s*(WC+RO);x1=s*(W0-.02+RO)
     g.poly([V(x0,y0+a,.155),V(x0,y0+b,.155),V(x1,y0+b-.12,.012),V(x1,y0+a+.12,.012)],'cement',(.72,.7,.66),hint=Z)
     for u,q in((a,.12),(b,-.12)):g.poly([V(x0,y0+u,.155),V(x1,y0+u+q,.012),V(x0,y0+u,0)],'cement',(.7,.68,.64),hint=-np.sign(q)*Y)
 def meter(s,y0,u,v=0.,h=1.0):
@@ -146,6 +143,7 @@ def slabcover(s,y0,u0,u1,v0,v1,z,tint,d):
 def yard(s,y0,d,mat='cement',t=(.62,.6,.57)):g.plane(F(s,y0)(0,0,.1),Y,s*X,10,7,Z,mat,t,dens=d*.4,kind='top')
 
 # ================= HOUSES =================
+RO=0
 SW=[]   # per lot: (side,y0,tint,holes(gates))
 def lot(s,y0,gates=(),tint=None,mat='cement'):
     SW.append((s,y0,gates,tint or tuple(np.array((.78,.76,.72))*R.uniform(.82,1.08)),mat))
@@ -475,9 +473,9 @@ pole=_w(pole,lambda s,y,*a:COL['c'].append([s*4.12,y,.17]));bin_=_w(bin_,lambda 
 tree=_w(tree,lambda p,H,c,r,w=0,n=0,t=.08,*a,**k:COL['c'].append([float(p[0]),float(p[1]),.13]))
 car_geo=car
 def car(x,y,a,col,*r):CARS.append([x,y,a,list(col)])     # cars are real objects in the game now, not part of the street
-mk=lambda:(len(g.lm),len(g.isl),len(g.vl),len(g.ph),len(COL['c']))
+mk=lambda:(len(g.lm),len(g.isl),len(g.vl),len(g.ph),len(COL['c']),len(SOL))
 def cut(m):
-    for l,n in zip((g.lm,g.isl,g.vl,g.ph,COL['c']),m):del l[n:]
+    for l,n in zip((g.lm,g.isl,g.vl,g.ph,COL['c'],SOL),m):del l[n:]
 if __name__!='__main__':raise SystemExit
 # ================= LAYOUT =================
 L,Rr=-1,1
@@ -523,7 +521,7 @@ for s,y0,gates,t,mat in SW:
         a=y0+k*2;g.lbox(V(s*WC,a,0),V(s*(WC+.13),a+1.985,.158),'concrete',tuple(np.array((.8,.78,.73))*R.uniform(.85,1.1)),f=('x' if s>0 else 'X')+'Z',dens=d*.9,kind='curb')
     if mat=='cement':
         for k in range(1,5):g.box(V(s*(WC+.13),y0+k*2-.006,.15),V(s*WL,y0+k*2+.006,.1512),'flat',(.05,.045,.04),f='Z')
-g.plane(V(-100,-110,-.35),X,Y,250,320,Z,'dirt',(.8,.8,.7),dens=.03,kind='far')
+R.random(2)
 # patches of newer asphalt, manholes, cracks sealed with tar
 def zr(x):return .046*(1-abs(x)/W0)
 for cx,cy,w,h in((-1.5,9.5,1.1,2.6),(1.2,19.5,1.5,1.3),(-.6,27,.8,3.4),(1.6,38,1.6,2.2),(-1.8,47,1.4,1.5),(.9,3.2,.7,1.1)):
@@ -620,7 +618,7 @@ for s in(-1,1):
     for y in range(-10,130,10):
         _m=mk();x=s*(WL+18+R.uniform(0,5));h=R.choice([3.6,4.2,6.4,7]);c=list(C.values())[R.integers(len(C))];g.lbox(V(x,y+.5,0),V(x+s*8,y+9.5,h),'plaster',c,dens=.12);
         if R.random()<.6:tank((x+s*3,y+4),h,.7,1.)
-        if s>0:cut(_m)
+        cut(_m)
 _m=mk()
 for x in range(-20,21,9):g.lbox(V(x,134,-.5),V(x+8.5,142,3.4+R.uniform(0,1.5)),'plaster',list(C.values())[R.integers(len(C))],dens=.12)
 for i in range(7):tree(V(-15+i*5+R.uniform(-1,1),131.5,-.3),R.uniform(4.5,7.5),[int(R.integers(0,2))],2.2,0,55,.13,size=1.5)
@@ -628,8 +626,7 @@ cut(_m)
 # ---- south end of the street (dead end), own random stream so the approved view does not change
 import geo
 _st=R.bit_generator.state;n0=len(SW)
-h_sobrado(L,-20,C['gelo'],C['cinza'],gry,'104');h_muro(L,-30,C['verde'],brn,2.7,num='96');h_colonial(Rr,-20,C['ocre'],brn,'103');h_muro(Rr,-30,C['branco'],gry,2.7,'lambril',(1.2,5.2),(6.1,7.),C['salmao'],num='91');h_muro(L,-40,C['areia'],gry,2.6,num='88');h_muro(L,130,C['creme'],brn,2.7,num='252')
-for y in(-42.6,140):wall(L,y,0,2.6,0,.1,2.6,'plaster',C['bege'],[],.16,.62,cap=(.6,.58,.55))
+h_sobrado(L,-20,C['gelo'],C['cinza'],gry,'104');h_muro(L,-30,C['verde'],brn,2.7,num='96');h_colonial(Rr,-20,C['ocre'],brn,'103');h_muro(Rr,-30,C['branco'],gry,2.7,'lambril',(1.2,5.2),(6.1,7.),C['salmao'],num='91');
 d=.62
 for s in(L,Rr):
     g.plane(V(0,-30,.045),s*X,Y,W0,10,Z,'asphalt',(.6,.585,.565),dens=d,kind='road');g.isl[-1]['cr']=1;g.plane(V(s*W0,-30,.0),s*X,Y,WC-W0,10,Z,'cement',(.7,.68,.63),dens=d,kind='gutter')
@@ -644,11 +641,11 @@ COL['b']+=[[5.25,14.95,.55,.75,0],[-5.75,21.6,.3,.3,0],[-5.7,22.5,.3,.3,0],[2.55
 for q in g.isl:
     y=q['o'][1]+(q['a'][1]*q['w']+q['b'][1]*q['h'])/2
     if q['kind']!='far':q['dens']*=(1 if y<28 else .64 if y<55 else .52)/light_dens(y)
-BX=47.4;SY,NY=-36.3,136.3
+BX=52.;SY,NY=-57.8,148.3
 def wsol(q,M,t):
     x0,x1,y0,y1,z0,z1,*gb=q
-    if M[0,0]:o=[x0+t[0],x1+t[0],y0+t[1],y1+t[1],z0,z1]+([0,gb[1]+t[0],gb[2]] if gb else [])
-    else:o=[y0+t[0],y1+t[0],t[1]-x1,t[1]-x0,z0,z1]+([1,t[1]-gb[1],gb[2]] if gb else [])
+    if M[0,0]:o=[x0+t[0],x1+t[0],y0+t[1],y1+t[1],z0,z1]+([gb[0],gb[1]+t[gb[0]],gb[2]] if gb else [])
+    else:o=[y0+t[0],y1+t[0],t[1]-x1,t[1]-x0,z0,z1]+(([1,t[1]-gb[1],gb[2]] if gb[0]==0 else [0,gb[1]+t[0],gb[2]]) if gb else [])
     return [round(float(v),3) for v in o]
 def done(name,M,t,ends,seg,grid):
     global g,SW,COL,CARS,SOL,KIND
@@ -674,13 +671,13 @@ def backyards(runs):
                 if bw and k!=2:g.lbox(p(y,D,.02),p(n,D+.14,2.35),'brick',(1,.86,.76),dens=.22,f='xXyYZ');sol(s,0,y,n,D,D+.14,0,2.35)
                 y=n
             for y in(a,b) if bw!=2 else ():g.lbox(p(y-.07,.16,.02),p(y+.07,D,2.4),'plaster',C['bege'],dens=.2,f='xXyYZ');sol(s,0,y-.07,y+.07,.16,D,0,2.4)
-def a0_(a):return a if abs(a+42.6)>.01 else -50
+def a0_(a):return a
 def horizon(s,ys):   # roofs further away, seen from the top of the houses
     with Keep():
         for v in(33,46,60):
             for y in ys:h=R.choice([3.4,3.8,6.2,6.8]);x=s*(WL+v+R.uniform(-2,2));g.lbox(V(x,y+R.uniform(.2,1),-.3),V(x+s*9,y+9.4,h),'plaster',list(C.values())[R.integers(len(C))],dens=.05,f='xXyYZ')
-backyards([(L,-42.6,142.6,16.4,1),(Rr,-30,130,17.4,2)]);horizon(L,range(-70,170,10))
-done('A',[[1,0],[0,1]],(0,0),(-30,130),10,(-24,24.01,-42.5,142.6))
+backyards([(L,-30,130,19.55,1),(Rr,-30,130,19.63,1)])
+done('A',[[1,0],[0,1]],(0,0),(-30,130),10,(-26,26.01,-31,131.01))
 
 light_dens=lambda y:.62
 def h_comercio(s,y0,col,band,name,sub='',num=''):
@@ -711,6 +708,7 @@ def house(k,s,y0,rc,num):
     elif k=='s':h_sobrado(s,y0,c,c2,gc,num,R.random()<.5)
     elif k=='f':h_frente(s,y0,c,gc,num,R.random()<.3)
     elif k=='o':h_obra(s,y0,num)
+    else:dict(n=h_moderna,g=h_geminada,v=h_chale,z=h_azulejo,k=h_kitnet,p=h_pergola)[k](s,y0,c,c2,gc,num)
 def seq(plan,s,ys,n0):
     ks=[k for k in C if k not in('terra',)]
     for i,(k,y) in enumerate(zip(plan,ys)):
@@ -767,31 +765,32 @@ def junction(cy,sg,sb):
     for i in range(n):
         for a,b in zip(rs,rs[1:]):g.poly([f(a,i,.15),f(b,i,.15),f(b,i+1,.15)]+([f(a,i+1,.15)] if a else []),'cement',(.76,.74,.7),hint=Z)
         g.poly([f(2.42,i,.158),f(2.55,i,.158),f(2.55,i+1,.158),f(2.42,i+1,.158)],'concrete',(.78,.76,.71),hint=Z);g.poly([f(2.55,i,0),f(2.55,i+1,0),f(2.55,i+1,.158),f(2.55,i,.158)],'concrete',(.76,.74,.69),hint=f(2.55,i,0)-f(0,0,0))
-def cross(name,cy,sb,seed,plan,mural,n0):   # street along world x; sb = side of the block
-    R.bit_generator.state=np.random.default_rng(seed).bit_generator.state;so=-sb
-    seq(plan,so,[-6.3+10*i for i in range(6)],n0);walks();road(6.3,4,8.7);junction(0,1,sb);junction(BX,-1,sb)
-    g.plane(V(sb*(WC+.13),6.3,.15),sb*X,Y,WL-WC-.13,34.8,Z,'cement',(.74,.72,.68),dens=.65,kind='walk')
-    for k in range(17):a=6.3+k*34.8/17;g.lbox(V(sb*WC,a,0),V(sb*(WC+.13),a+2.035,.158),'concrete',tuple(np.array((.8,.78,.73))*R.uniform(.85,1.1)),f=('x' if sb>0 else 'X')+'Z',dens=.6,kind='curb');g.box(V(sb*(WC+.13),a-.006,.15),V(sb*WL,a+.006,.1512),'flat',(.05,.045,.04),f='Z')
-    W=((0,11.4,2.6,'plaster',C[mural[0]]),(11.4,23.2,3.05,'brick',(1,.86,.76)),(23.2,34.8,2.75,'plaster',C[mural[1]]))
-    for a,b,h,m,c in W:wall(sb,6.3,a,b,0,.1,h,m,c,[(a+4,a+7.2,.1,2.5)] if m=='brick' else [],.16,.62,cap=(.6,.58,.55))
-    gate(sb,6.3,15.4,18.6,2.5,'lambril',gry);g.ph.append(('#txt',mural[2],F(sb,6.3)(5.6,-.012,1.35),sb,.42,mural[3]));hedge(sb,6.3,24,32,2.5,1.,[6,6,0],.25,n=60)
-    poles([-1.,20.,45.5] if sb<0 else [1.,24.,46.],so)
-    trees([(sb,17.4),(sb,33.),(so,13.95 if so>0 else 6.2),(so,36.2)]);weeds(60,6.6,40.8);patches([(1.3,14,1.2,2.2),(-1.4,30,1.,3.)]);g.ph.append(('water_manhole_cover','*',V(.3,22.,zr(.3)-.045),1.,1));bin_(so,3.9);bin_(so,23.9)
-    rows(so,range(-26,70,10));backyards([(so,-6.3,53.7,16.4,1)]);horizon(so,range(-46,100,10))
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'fachadas.py')).read())
 import json
-cross('S',SY,-1,21,['m','2','c','f','m','m'],('azul','creme','VENDE-SE',(.12,.02,.02)),12);car(2.7,19,0,(.45,.3,.03));car(-2.7,29.,math.pi,(.62,.62,.6))
-done('S',[[0,1],[-1,0]],(0,SY),(6.3,41.1),8.7,(-6.25,24.01,-6.5,54.))
-cross('N',NY,1,22,['m','s','4','m','c','m'],('verde','rosa','JESUS TE AMA',(.03,.05,.2)),14);car(-2.7,22,math.pi,(.02,.05,.13));car(2.7,33,.01,(.3,.31,.32))
-done('N',[[0,1],[-1,0]],(0,NY),(6.3,41.1),8.7,(-24.,6.26,-6.5,54.))
-R.bit_generator.state=np.random.default_rng(23).bit_generator.state
-seq('mcfmsmocm1mcsfmm',L,range(-30,130,10),21);seq('mfmc3smmcofmscmfcm',Rr,range(-40,140,10),18);walks();road(-30,16,10)
-for y in(-42.6,140):wall(Rr,y,0,2.6,0,.1,2.6,'plaster',C['bege'],[],.16,.62,cap=(.6,.58,.55))
+def row(name,cy,seed,ys,plan,n0,D,gr):   # houses only; the street in front belongs to the map
+    R.bit_generator.state=np.random.default_rng(seed).bit_generator.state;seq(plan,L,ys,n0);SW.clear();runs=[]
+    for y in ys:
+        if runs and abs(runs[-1][1]-y)<.01:runs[-1][1]=y+10
+        else:runs.append([y,y+10])
+    global a0_
+    for a,b in runs:a0_=lambda _,a=a:a;backyards([(L,a,b,D,1)])
+    for (a,b),(c,_) in zip(runs,runs[1:]):
+        if c-b<3:wall(L,b,0,c-b,.0,.1,2.2,'plaster',C['bege'],[],.16,.62,cap=(.6,.58,.55))
+    GR[name]=[(a,b) for a,b in runs]
+GR={};SX=[a+u for a in(-45.7,6.3,58.3) for u in(3.9,14.7,25.5)];NX=[-20+10*i for i in range(7)]
+RO=1.5;row('S',SY,21,SX,['c','n','m','2','v','f','g','m','z'],12,21.3,None);RO=0;car(3.6,26,0,(.45,.3,.03));car(-.5,78.,math.pi,(.62,.62,.6))
+done('S',[[0,1],[-1,0]],(0,SY),(-46,98),8.7,(-28,6.26,-47,99.))
+row('N',NY,22,NX,['m','k','s','4','p','c','n'],14,19,None);car(-2.4,-14,math.pi,(.02,.05,.13));car(3.,33,.01,(.3,.31,.32))
+done('N',[[0,1],[-1,0]],(0,NY),(-20,50),8.7,(-26.,6.26,-21,51.))
+R.bit_generator.state=np.random.default_rng(23).bit_generator.state;a0_=lambda a:a
+seq('nmgcvsmzk1pcmgsf',L,range(-30,130,10),21);seq('pmf3kmvncgomszcm',Rr,range(-30,130,10),18);walks();road(-30,16,10)
 poles([-28,0,30,60,90,127.8]);trees([(s,y+2.5) for s,y in((L,-20),(Rr,-10),(L,10),(Rr,30),(L,40),(Rr,50),(L,70),(Rr,80),(L,100),(Rr,110))],95);weeds(170,-30,130)
 patches([(1.4,-12,1.1,2.4),(-1.2,24,1.6,1.4),(.7,57,.8,3.6),(-1.6,93,1.3,2.2)]);[g.ph.append(('water_manhole_cover','*',V(.3,y,zr(.3)-.045),1.,1)) for y in(-5,48,101)]
 for s,y in((Rr,-20),(L,20),(Rr,40),(L,80),(Rr,100)):bin_(s,y-.1)
 g.ph.append(('covered_car','*',V(2.6,64,0),.02,1));COL['b'].append([2.6,64,.92,2.25,.02])
 for x,y,a,c in((2.72,-3,0,(.13,.013,.012)),(-2.72,16,math.pi,(.5,.5,.5)),(-2.7,47,math.pi,(.05,.09,.2)),(2.72,86,0,(.62,.62,.6)),(-2.72,112,math.pi,(.02,.09,.05))):car(x,y,a,c)
-rows(Rr,range(-40,140,10));backyards([(Rr,-42.6,142.6,16.4,1),(L,-30,130,17.4,0)]);horizon(Rr,range(-70,170,10))
-done('B',[[1,0],[0,1]],(BX,0),(-30,130),10,(-23.75,24.01,-42.5,142.6))
-ky=np.arange(-65,167.6,2.5);json.dump(dict(home=HOME,BX=BX,SY=SY,NY=NY,hill=[float(ky[0]),2.5,[round(float(q),4) for q in hill(ky)]],sectors={q['name']:q['col'] for q in SECT}),open(S+'/out/cidade.json','w'))
-import pickle;pickle.dump((SECT,LAMPS),open(S+'/out/geo.pkl','wb'))
+backyards([(Rr,-30,130,19.55,1),(L,-30,130,19.63,0)])
+done('B',[[1,0],[0,1]],(BX,0),(-30,130),10,(-26,26.01,-31,131.01))
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'chao.py')).read())
+ky=np.arange(-300,230.1,2.5);json.dump(dict(home=HOME,hill=[float(ky[0]),2.5,[round(float(q),4) for q in hill(ky)]],mapa=MAPA,sectors={q['name']:q['col'] for q in SECT if q.get('col')}),open(S+'/out/cidade.json','w'))
+import pickle;pickle.dump((SECT,LAMPS,INST),open(S+'/out/geo.pkl','wb'))

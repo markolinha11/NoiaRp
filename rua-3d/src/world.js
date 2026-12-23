@@ -1,30 +1,29 @@
 // Neighbourhood rules: ground height, walls and obstacles. Street coordinates: x across, y along the main street (three.js z = -y).
-const none = [], inside = (r, x, y, m) => x >= r[0] + m && x <= r[1] - m && y >= r[2] + m && y <= r[3] - m;
+const none = [];
+// ground drawing: red = signed distance to the nearest kerb, green = distance to the fence, blue = kind of ground
+export async function loadGround(base) { const im = new Image(); im.src = base + 'tex/chao.png'; await im.decode(); const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const x = c.getContext('2d', { willReadFrequently: true, colorSpace: 'srgb' }); x.drawImage(im, 0, 0); return x.getImageData(0, 0, c.width, c.height).data; }
 export class World {
-  constructor(c) {
-    Object.assign(this, { BX: c.BX, SY: c.SY, NY: c.NY, h: c.hill, sec: c.sectors, on: {}, dyn: [] }); this.circles = []; this.boxes = [];
-    for (const k in c.sectors) { this.circles.push(...c.sectors[k].circles); this.boxes.push(...c.sectors[k].boxes); }
+  constructor(c, px) {
+    Object.assign(this, { m: c.mapa, h: c.hill, sec: c.sectors, dyn: [], px }); this.boxes = []; this.ring = new Map();
+    for (const k in c.sectors) { this.boxes.push(...c.sectors[k].boxes); for (const q of c.sectors[k].circles) for (let i = Math.floor((q[0] - 1.6) / 8); i <= Math.floor((q[0] + 1.6) / 8); i++) for (let j = Math.floor((q[1] - 1.6) / 8); j <= Math.floor((q[1] + 1.6) / 8); j++) { const h = i * 1000 + j; (this.ring.get(h) || this.ring.set(h, []).get(h)).push(q); } }
     // walls, slabs and roofs: [x0,x1,y0,y1,bottom,top, (roof: axis, ridge, slope)], heights above the street
     this.cells = new Map(); for (const k in c.sectors) for (const q of c.sectors[k].solids) for (let i = Math.floor((q[0] - .8) / 4); i <= Math.floor((q[1] + .8) / 4); i++) for (let j = Math.floor((q[2] - .8) / 4); j <= Math.floor((q[3] + .8) / 4); j++) { const h = i * 1000 + j; (this.cells.get(h) || this.cells.set(h, []).get(h)).push(q); }
-    this.setLoaded('A');
-  }
-  setLoaded(k) {   // streets open as their sector arrives
-    this.on[k] = 1; const { on, BX, SY, NY } = this, w = 6.26, y0 = on.S ? SY - w : -29.7, y1 = on.N ? NY + w : 129.7, x1 = on.B ? BX + w : BX - 9;
-    this.rects = [[-w, w, y0, y1], [0, 15, 23.55, 29.9], [6.46, 15, 20.1, 29.9]];
-    if (on.S) this.rects.push([-w, x1, SY - w, SY + w]); if (on.N) this.rects.push([-w, x1, NY - w, NY + w]); if (on.B) this.rects.push([BX - w, BX + w, y0, y1]);
   }
   hill(y) { const [y0, st, h] = this.h, i = Math.max(0, Math.min(h.length - 2, Math.floor((y - y0) / st))), t = (y - y0) / st - i; return h[i] + (h[i + 1] - h[i]) * t; }
+  map(x, y, ch) { const m = this.m, u = Math.max(0, Math.min(m.w - 1.01, (x - m.x) / m.res - .5)), v = Math.max(0, Math.min(m.h - 1.01, m.h - (y - m.y) / m.res - .5)), i = u | 0, j = v | 0, a = u - i, b = v - j, p = this.px, o = (j * m.w + i) * 4 + ch, w = m.w * 4; return ((p[o] * (1 - a) + p[o + 4] * a) * (1 - b) + (p[o + w] * (1 - a) + p[o + w + 4] * a) * b - 128) / 32; }
+  kind(x, y) { const m = this.m, i = Math.max(0, Math.min(m.w - 1, Math.floor((x - m.x) / m.res))), j = Math.max(0, Math.min(m.h - 1, m.h - 1 - Math.floor((y - m.y) / m.res))); return Math.round(this.px[(j * m.w + i) * 4 + 2] / 40); }   // 0 road 1 paving 2 lawn 3 dirt 4 sand 5 wild grass
+  home(x, y) { for (const q of this.m.casas) if (x > q[0] && x < q[1] && y > q[2] && y < q[3]) return true; return false; }
   ground(x, y) {
-    const b = this.hill(y), { BX, SY, NY } = this, inA = Math.abs(x) <= 6.3, inB = Math.abs(x - BX) <= 6.3, inS = Math.abs(y - SY) <= 6.3, inN = Math.abs(y - NY) <= 6.3;
-    if ((inA || inB) && (inS || inN)) {   // corner: road with a rounded inner sidewalk
-      const u = inA ? x : BX - x, v = inS ? y - SY : NY - y; if (u < -3.75 || v < -3.75) return b + .155;
-      return u > 3.75 && v > 3.75 && Math.hypot(u - 6.3, v - 6.3) < 2.55 ? b + .155 : b;
+    const b = this.hill(y), k = y >= -30 && y <= 130 ? (Math.abs(x) <= 6.3 ? 'A' : Math.abs(x - 52) <= 6.3 ? 'B' : 0) : 0;
+    if (k) {
+      const st = this.sec[k].street, lx = x - st.o[0], a = Math.abs(lx);
+      if (a < 3.3) { const e = Math.min(y - st.ends[0], st.ends[1] - y); return b + .045 * (1 - a / 3.3) * Math.max(0, Math.min(1, e / st.seg)); }
+      if (a < 3.75) { const s = Math.sign(lx); for (const [q, y0, y1] of st.ramps) if (q === s && y > y0 && y < y1) return b + .155 * (a - 3.3) / .45; return b; }
+      return b + .155;
     }
-    if (!(inA || inB || inS || inN)) return b + .12;
-    const st = this.sec[inA ? 'A' : inB ? 'B' : inS ? 'S' : 'N'].street, dx = x - st.o[0], dy = y - st.o[1], lx = st.rot ? -dy : dx, ly = st.rot ? dx : dy, a = Math.abs(lx);
-    if (a < 3.3) { const e = Math.min(ly - st.ends[0], st.ends[1] - ly); return b + .045 * (1 - a / 3.3) * Math.max(0, Math.min(1, e / st.seg)); }
-    if (a < 3.75) { const s = Math.sign(lx); for (const [q, y0, y1] of st.ramps) if (q === s && ly > y0 && ly < y1) return b + .155 * (a - 3.3) / .45; return b; }
-    return b + .155;
+    if (this.home(x, y)) return b + .12;
+    const s = this.map(x, y, 0), [lx, ly, lr] = this.m.lagoa, r = Math.hypot(x - lx, y - ly); let d = 0; if (r < lr - 4) { const t = Math.min(1, (lr - 4 - r) / 11); d = -1.9 * t * t * (3 - 2 * t); }
+    return b + d + .155 * Math.max(0, Math.min(1, s / .1 + 1));
   }
   near(x, y) { return this.cells.get(Math.floor(x / 4) * 1000 + Math.floor(y / 4)) || none; }
   top(q, x, y) { return q.length > 6 ? q[5] - Math.abs((q[6] ? y : x) - q[7]) * q[8] : q[5]; }
@@ -43,9 +42,7 @@ export class World {
       if (d > 1e-5) { p.x = cx + dx / d * r; p.y = cy + dy / d * r; n = [dx / d, dy / d]; }
       else { const e = [p.x - q[0], q[1] - p.x, p.y - q[2], q[3] - p.y], i = e.indexOf(Math.min(...e)); if (i === 0) p.x = q[0] - r; else if (i === 1) p.x = q[1] + r; else if (i === 2) p.y = q[2] - r; else p.y = q[3] + r; n = [[-1, 0], [1, 0], [0, -1], [0, 1]][i]; }
     } if (!any) break; }
-    const { BX, SY, NY, on } = this, D = 22.4, w = 6.3, R = [[-D, on.B ? BX + D : 22, on.S ? SY - w : -29.7, on.N ? NY + w : 129.7]]; if (on.S) R.push([-w, on.B ? BX + w : 22, SY - D, 0]); if (on.N) R.push([-w, on.B ? BX + w : 22, 100, NY + D]);
-    if (!R.some(q => inside(q, p.x, p.y, r))) { let best = 1e9, bx, by; for (const q of R) { const x = Math.max(q[0] + r, Math.min(q[1] - r, p.x)), y = Math.max(q[2] + r, Math.min(q[3] - r, p.y)), d = Math.hypot(x - p.x, y - p.y); if (d < best) { best = d; bx = x; by = y; } } n = [(bx - p.x) / best, (by - p.y) / best]; p.x = bx; p.y = by; }
-    return n;
+    return this.limit(p, r) || n;
   }
   solidAt(x, y, zr, m = 0) { for (const q of this.near(x, y)) if (x > q[0] - m && x < q[1] + m && y > q[2] - m && y < q[3] + m && zr > q[4] - m && zr < this.top(q, x, y) + m) return q; return null; }
   // an edge in front of the person whose top is between lo and hi above the feet, with room to stand on it
@@ -60,11 +57,12 @@ export class World {
   }
   // camera ray: stops before walls, floors and ceilings
   cast(x, y, z, dx, dy, dz, max, m = .17) { let t = 0; const st = .11; while (t < max) { const n = Math.min(max, t + st), px = x + dx * n, py = y + dy * n; if (this.solidAt(px, py, z + dz * n - this.hill(py), Math.min(m, .03 + n * .3))) return t; t = n; } return max; }
-  open(x, y, m) { for (const r of this.rects) if (inside(r, x, y, m)) return true; return false; }
+  // the fence around the neighbourhood
+  limit(p, r) { const d = this.map(p.x, p.y, 1); if (d >= r) return null; const e = .6, gx = this.map(p.x + e, p.y, 1) - this.map(p.x - e, p.y, 1), gy = this.map(p.x, p.y + e, 1) - this.map(p.x, p.y - e, 1), l = Math.hypot(gx, gy) || 1; p.x += gx / l * (r - d); p.y += gy / l * (r - d); return [gx / l, gy / l]; }
   // pushes a circle of radius r out of everything; returns the normal of the last contact (and the car it touched)
   resolve(p, r, h = 0, skip = null, body = false) {
     let n = null; const hit = (x, y, o) => { n = [x, y, o]; };
-    if (h < 3) for (const [x, y, q] of this.circles) { const dx = p.x - x, dy = p.y - y, R = r + q; if (Math.abs(dx) > R || Math.abs(dy) > R) continue; const d = Math.hypot(dx, dy); if (d < R && d > 1e-5) { p.x = x + dx / d * R; p.y = y + dy / d * R; hit(dx / d, dy / d); } }
+    if (h < 3) for (const [x, y, q] of this.ring.get(Math.floor(p.x / 8) * 1000 + Math.floor(p.y / 8)) || none) { const dx = p.x - x, dy = p.y - y, R = r + q; if (Math.abs(dx) > R || Math.abs(dy) > R) continue; const d = Math.hypot(dx, dy); if (d < R && d > 1e-5) { p.x = x + dx / d * R; p.y = y + dy / d * R; hit(dx / d, dy / d); } }
     const box = ([x, y, hx, hy, a], o) => {
       const dx = p.x - x, dy = p.y - y, m = hx + hy + r; if (Math.abs(dx) > m || Math.abs(dy) > m) return;
       const c = Math.cos(a), s = Math.sin(a), u = c * dx + s * dy, v = -s * dx + c * dy; if (Math.abs(u) > hx + r || Math.abs(v) > hy + r) return;
@@ -73,12 +71,14 @@ export class World {
       p.x = x + c * U - s * W; p.y = y + s * U + c * W; hit((c * du - s * dv) / d, (s * du + c * dv) / d, o);
     };
     if (h < 1.35) { for (const b of this.boxes) box(b); for (const c of this.dyn) if (c !== skip) box([c.x, c.y, .82, 1.98, c.dir], c); }
-    if (!body && !this.open(p.x, p.y, r)) {   // walls: go to the nearest allowed point
-      let best = 1e9, bx, by; for (const q of this.rects) { const x = Math.max(q[0] + r, Math.min(q[1] - r, p.x)), y = Math.max(q[2] + r, Math.min(q[3] - r, p.y)), d = Math.hypot(x - p.x, y - p.y); if (d < best) { best = d; bx = x; by = y; } }
-      hit((bx - p.x) / best, (by - p.y) / best); p.x = bx; p.y = by;
+    if (!body) {   // cars and the ball against walls
+      const z0 = this.ground(p.x, p.y) - this.hill(p.y) + h, lo = r > .5 ? .34 : .12, hi = r > .5 ? 1.25 : r > .2 ? 1.6 : .3;
+      for (let k = 0; k < 2; k++) for (const q of this.near(p.x, p.y)) {
+        const cx = Math.max(q[0], Math.min(q[1], p.x)), cy = Math.max(q[2], Math.min(q[3], p.y)), dx = p.x - cx, dy = p.y - cy, d = Math.hypot(dx, dy); if (d >= r || q[4] > z0 + hi || this.top(q, cx, cy) < z0 + lo) continue;
+        if (d > 1e-5) { p.x = cx + dx / d * r; p.y = cy + dy / d * r; hit(dx / d, dy / d); } else { const e = [p.x - q[0], q[1] - p.x, p.y - q[2], q[3] - p.y], i = e.indexOf(Math.min(...e)); if (i === 0) p.x = q[0] - r; else if (i === 1) p.x = q[1] + r; else if (i === 2) p.y = q[2] - r; else p.y = q[3] + r; hit(...[[-1, 0], [1, 0], [0, -1], [0, 1]][i]); }
+      }
+      const l = this.limit(p, r); if (l) hit(...l);
     }
     return n;
   }
-  // how far a ray can go before it meets a wall
-  reach(x, y, dx, dy, max, m) { let t = 0; const st = .15; while (t + st <= max && this.open(x + dx * (t + st), y + dy * (t + st), m)) t += st; return t + st > max ? max : t; }
 }
