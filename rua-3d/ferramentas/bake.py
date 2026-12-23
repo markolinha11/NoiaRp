@@ -4,10 +4,10 @@ from mathutils import Matrix
 from geo import *
 S=sys.argv[1];Q=sys.argv[2] if len(sys.argv)>2 else 'draft'
 T_=sys.argv[3]
-RAWT=T_[0]=='M' and T_!='MV';LMS,INDS,NS,NI={'M0':(2048,1024,14,40),'M1':(2048,1024,16,48),'M2':(2048,1024,14,40),'MV':(64,32,4,4),'T':(256,128,24,96),'A':(4096,2048,18,64),'B':(3072,1536,18,48),'S':(2048,1024,18,48),'N':(2048,1024,18,48)}[T_]
+RAWT=T_[0]=='M' and T_!='MV';LMS,INDS,NS,NI={'M0':(2048,1024,14,40),'M1':(2048,1024,16,48),'M2':(2048,1024,14,40),'MV':(64,32,4,4),'T':(256,128,24,96),'A':(4096,2048,18,64),'B':(3072,1536,18,48),'S':(2048,1024,18,48),'Q':(2048,1024,18,48),'N':(2048,1024,18,48)}[T_]
 if Q!='final':LMS//=2;INDS//=2;NS,NI=5,8
 SECT,LAMPS,INST=pickle.load(open(S+'/out/geo.pkl','rb'));mean=json.load(open(S+'/out/mean.json'));t0=time.time()
-mean.update(metal=[1,1,1],flat=[1,1,1],gloss=[1,1,1],glass=[1,1,1],leaf=[1,1,1],prop=[.35,.33,.3],fibro=[.4,.4,.4],grass=[.2,.25,.1])
+mean.update(metal=[1,1,1],flat=[1,1,1],gloss=[1,1,1],glass=[1,1,1],leaf=[1,1,1],prop=[.35,.33,.3],fibro=[.4,.4,.4],grass=[.2,.25,.1],ramos=[.12,.1,.08])
 SUN=nz(V(-.6*math.cos(.30),.8*math.cos(.30),math.sin(.30)))
 # ---------- props from Poly Haven, reduced and packed in one atlas
 bpy.ops.wm.read_factory_settings(use_empty=True)

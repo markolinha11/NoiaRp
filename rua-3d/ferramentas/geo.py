@@ -5,7 +5,7 @@ V=lambda *a:np.array(a,float)
 def nz(v): return v/max(1e-9,np.linalg.norm(v))
 def srgb(h):
     c=[int(h[i:i+2],16)/255 for i in(1,3,5)];return tuple(x/12.92 if x<=.04045 else((x+.055)/1.055)**2.4 for x in c)
-TILE=dict(asphalt=3.2,asphalt2=3,cement=3,concrete=2.4,plaster=2.6,worn=3,brick=2.45,roof=4.2,fibro=1.9,rust=2.2,dirt=3.5,sand=2.2,facade=1.5,floor=2.4,grass=3,grama=3.2,mato=3.2,placa=1,grade=1,metal=1.6,flat=1,gloss=1,glass=1,bark=1.2,wood=1.5,leaf=1)
+TILE=dict(asphalt=3.2,asphalt2=3,cement=3,concrete=2.4,plaster=2.6,worn=3,brick=2.45,roof=4.2,fibro=1.9,rust=2.2,dirt=3.5,sand=2.2,facade=1.5,floor=2.4,grass=3,grama=3.2,mato=3.2,placa=1,ramos=1,grade=1,metal=1.6,flat=1,gloss=1,glass=1,bark=1.2,wood=1.5,leaf=1)
 class Geo:
     def __init__(s):
         s.lm=[];s.isl=[];s.vl=[];s.ph=[]

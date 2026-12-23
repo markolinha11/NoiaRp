@@ -4,7 +4,7 @@ import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 
 // Sun + baked light. Large surfaces read lightmaps, details read light stored per vertex.
 const MAT = { // roughness multiplier, normal strength, textured?
-  asphalt:[1,1.3,1], asphalt2:[1.3,.9,1], cement:[1,1,1], concrete:[1,.9,1], plaster:[1,.9,1], brick:[1,1.4,1], roof:[1,1.5,1], rust:[.9,1,1], dirt:[1,1.3,1], grama:[1.1,1.2,1], mato:[1.1,1.1,1], placa:[.7,0,1],
+  asphalt:[1,1.3,1], asphalt2:[1.3,.9,1], cement:[1,1,1], concrete:[1,.9,1], plaster:[1,.9,1], brick:[1,1.4,1], roof:[1,1.5,1], rust:[.9,1,1], dirt:[1,1.3,1], grama:[1.1,1.2,1], mato:[1.1,1.1,1], placa:[.7,0,1], ramos:[.55,0,1],
   sand:[1,1,1], facade:[.75,1,1], floor:[.9,1,1], bark:[1,1.2,1], wood:[.8,.6,1], metal:[.42,0,0], gloss:[.26,0,0], flat:[.75,0,0], glass:[.06,0,0], prop:[.7,0,1], leaf:[.62,0,1] };
 
 export async function loadCity(renderer, base = './', opt = {}) {
@@ -100,7 +100,7 @@ export async function loadCity(renderer, base = './', opt = {}) {
           vec3 hz = mix(vec3(.50,.55,.64), vec3(2.2,1.2,.52), pow(s,5.)*.75+.12); gl_FragColor.rgb = mix(gl_FragColor.rgb, hz, f); }`);
     };
     return mat; };
-  await Promise.all(gltf.scene.children.map(async m => { const key = m.name.split('~')[0]; m.material = await (made[key] ??= make(key)); m.matrixAutoUpdate = false; if (key[0] === 'V' && 'ABSN'.includes(k)) { m.geometry.computeBoundingSphere(); m.userData.far = ({ flat: 75, prop: 80, wood: 170, bark: 120, dirt: 60, sand: 60, asphalt2: 70, cement: 90, glass: 170, gloss: 170, metal: 190, leaf: 260 })[key.slice(2)] || 300; } m.receiveShadow = key[0] === 'L' || ['V_cement', 'V_sand', 'V_dirt', 'V_asphalt2'].includes(key); }));
+  await Promise.all(gltf.scene.children.map(async m => { const key = m.name.split('~')[0]; m.material = await (made[key] ??= make(key)); m.matrixAutoUpdate = false; if (key[0] === 'V' && 'ABSNQ'.includes(k)) { m.geometry.computeBoundingSphere(); m.userData.far = ({ flat: 75, prop: 80, wood: 170, bark: 120, dirt: 60, sand: 60, asphalt2: 70, cement: 90, glass: 170, gloss: 170, metal: 190, leaf: 260 })[key.slice(2)] || 300; } m.receiveShadow = key[0] === 'L' || ['V_cement', 'V_sand', 'V_dirt', 'V_asphalt2'].includes(key); }));
   gltf.scene.userData.textures = [ind, mask]; return gltf.scene;
   }
   const dome = new THREE.Mesh(new THREE.SphereGeometry(870, 48, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { t:{value:sky}, uSun:US.uSun },

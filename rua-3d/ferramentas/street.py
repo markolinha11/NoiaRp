@@ -791,6 +791,7 @@ g.ph.append(('covered_car','*',V(2.6,64,0),.02,1));COL['b'].append([2.6,64,.92,2
 for x,y,a,c in((2.72,-3,0,(.13,.013,.012)),(-2.72,16,math.pi,(.5,.5,.5)),(-2.7,47,math.pi,(.05,.09,.2)),(2.72,86,0,(.62,.62,.6)),(-2.72,112,math.pi,(.02,.09,.05))):car(x,y,a,c)
 backyards([(Rr,-30,130,19.55,1),(L,-30,130,19.63,0)])
 done('B',[[1,0],[0,1]],(BX,0),(-30,130),10,(-26,26.01,-31,131.01))
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'reais.py')).read())
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'chao.py')).read())
 ky=np.arange(-300,230.1,2.5);json.dump(dict(home=HOME,hill=[float(ky[0]),2.5,[round(float(q),4) for q in hill(ky)]],mapa=MAPA,sectors={q['name']:q['col'] for q in SECT if q.get('col')}),open(S+'/out/cidade.json','w'))
 import pickle;pickle.dump((SECT,LAMPS,INST),open(S+'/out/geo.pkl','wb'))

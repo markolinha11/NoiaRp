@@ -27,3 +27,5 @@ Biblioteca: three.js (licença MIT).
 
 - Gramado e mato dos terrenos: Grass004 e Ground037, do ambientCG (ambientcg.com), CC0.
 - Ruas, quadras e lotes traçados a partir da planta do loteamento enviada pelo dono do projeto. Parque, quadras de esporte, quiosques, placas e cercas feitos para este projeto.
+
+- Logotipo da barbearia Ramos Black (`tex/ramos_d.jpg`): enviado pelo autor do jogo; a marca é do dono da barbearia e não está sob licença livre.

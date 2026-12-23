@@ -19,12 +19,14 @@ def surf(q,mat,tint,z=.15,ty=1,cut=True):
 road_t,cem,grs,grs2=(.6,.585,.565),(.74,.72,.68),(.92,1.,.85),(.78,.92,.72)
 gut=blk_.buffer(.45).union(LIM.exterior.buffer(.45)).intersection(LIM).difference(blk_);surf(gut,'cement',(.7,.68,.63),0,0);surf(LIM.difference(blk_).difference(gut),'asphalt',road_t,0,0)
 APR=unary_union([Bx(a,-56,b,SY+6.4) for a,b in GR['S']]+[Bx(a,152,b,NY+6.4) for a,b in GR['N']]).buffer(.6,join_style=2).buffer(-.6,join_style=2)
-LOTS=[];lk=('mato','mato','grama','mato','dirt','mato')
+MEU={(25,32),(25,37)};CAL=unary_union([Bx(300,-10.6,312,.6),Bx(292.3,-58,312,-29.6)]);LOTS=[];lk=('mato','mato','grama','mato','dirt','mato')
 for n,b in QB.items():
-    c,i=b['curb'],b['inner'];pv=c.difference(i);e1,e2=c.buffer(-.13),c.buffer(-1.05);surf(pv.difference(e1),'concrete',(.78,.76,.71),.158);st=pv.intersection(e1).difference(e2);surf(st.difference(APR),'grama',grs,ty=2);surf(st.intersection(APR),'cement',cem);surf(pv.intersection(e2),'cement',cem)
+    c,i=b['curb'],b['inner'];pv=c.difference(i);e1,e2=c.buffer(-.13),c.buffer(-1.05);surf(pv.difference(e1),'concrete',(.78,.76,.71),.158);st=pv.intersection(e1).difference(e2);ap_=APR.union(CAL) if n==25 else APR;surf(st.difference(ap_),'grama',grs,ty=2);surf(st.intersection(ap_),'cement',cem);surf(pv.intersection(e2),'cement',cem)
     rest=i;sep=unary_union([q.exterior.buffer(.055,join_style=2) for q in b['lots']]).intersection(i) if b['lots'] else Polygon()
     for j,q in enumerate(b['lots']):
-        m_=lk[(j*7+n*5+j//3)%6];t=R.uniform(.82,1.08);surf(q.difference(sep).difference(APR),m_,dict(mato=(.95*t,.93*t,.82*t),grama=(.9*t,.92*t,.8*t),dirt=(.95*t,.85*t,.78*t))[m_],ty=dict(dirt=3,mato=5,grama=2)[m_])
+        m_=lk[(j*7+n*5+j//3)%6];t=R.uniform(.82,1.08)
+        if (n,j+1) in MEU:m_='cement'
+        surf(q.difference(sep).difference(APR),m_,dict(mato=(.95*t,.93*t,.82*t),grama=(.9*t,.92*t,.8*t),cement=(.62,.6,.57),dirt=(.95*t,.85*t,.78*t))[m_],ty=dict(cement=1,dirt=3,mato=5,grama=2)[m_])
         if q.difference(CUT).area>.65*q.area:LOTS.append((n,j+1,q,c))
     surf(sep.difference(APR),'concrete',(.86,.84,.8));surf(i.intersection(APR),'cement',cem);rest=rest.difference(unary_union(b['lots']+[sep]).buffer(.001))
     if 'green' in b:surf(b['green'].difference(sep),'grama',grs2,ty=2);rest=rest.difference(b['green'].buffer(.001))
@@ -100,10 +102,12 @@ for n,j,q,c in LOTS:
         if u@w<.8:
             k=(round(b_[0]*2),round(b_[1]*2))
             if any((k[0]+x,k[1]+y) in stk for x in(-1,0,1) for y in(-1,0,1)) or CUT.buffer(.3).contains(Point(b_)):continue
-            stk.add(k);on(b_[0]).box(V(b_[0]-.045,b_[1]-.045,.1),V(b_[0]+.045,b_[1]+.045,.55),'concrete',(.95,.94,.9),f='xXyYZ')
+            stk.add(k)
+            if n==25 and any(QB[25]['lots'][w-1].buffer(.3).contains(Point(b_)) for _,w in MEU):continue
+            on(b_[0]).box(V(b_[0]-.045,b_[1]-.045,.1),V(b_[0]+.045,b_[1]+.045,.55),'concrete',(.95,.94,.9),f='xXyYZ')
     if not f:continue
     a,b_=max(f,key=lambda e:np.linalg.norm(e[1]-e[0]));m_=(a+b_)/2;ne=np.array(nearest_points(ext,Point(m_))[0].coords[0]);o=nz(ne-m_);p=m_-o*.45;e=V(-o[1],o[0],0)
-    on(p[0]);g.box(V(p[0]-.02,p[1]-.02,.1),V(p[0]+.02,p[1]+.02,1.),'metal',(.5,.5,.5),f='xXyY');O=V(o[0],o[1],0)*.03;plate(V(*p,1.12)+O,e,.5,.19,cellL(n-1));plate(V(*p,.93)+O,e,.5,.19,cellL(39+j))
+    on(p[0]) if (n,j) not in MEU else globals().update(g=Geo());g.box(V(p[0]-.02,p[1]-.02,.1),V(p[0]+.02,p[1]+.02,1.),'metal',(.5,.5,.5),f='xXyY');O=V(o[0],o[1],0)*.03;plate(V(*p,1.12)+O,e,.5,.19,cellL(n-1));plate(V(*p,.93)+O,e,.5,.19,cellL(39+j))
     for h in f[:1]+f[-1:]:
         for w in h:
             ne=np.array(nearest_points(ext,Point(w))[0].coords[0]);o=nz(ne-w);t=ne-o*.62;k=Point(t)
@@ -113,7 +117,7 @@ for x,w in((-4.9+a,0) for a in(3.9,14.7)):pass
 for xs,y in((GR['S'],-55.0),(GR['N'],152.65)):
     for a,b_ in xs:
         for x in(a+.3,b_-.3)[:1 if b_-a<11 else 2]:TREES.append((x,y,int(R.integers(5)),1.,.15))
-STN=len(TREES)
+TREES=[q for q in TREES if not CAL.buffer(-.4).contains(Point(q[0],q[1]))];STN=len(TREES)
 for x,y,r in json.load(open(S+'/out/arv.json')):   # as drawn on the plan
     if r<3.2:TREES.append((x,y,int(R.integers(5)),float(R.uniform(.7,.95)),.15))
     else:TREES.append((x,y,5+int(R.integers(3)),float(np.clip(r/5.,.75,1.6)),.15))
@@ -136,7 +140,7 @@ def line(ps,ax,sg):   # ps: street-centre positions; the pole stands 4.12 m to t
             for z,s_,r in((5.75,.62,.02),(5.5,.8,.013)):w(.14,z,s_,r)
         prev=p
 cr=lambda n:QB[n]['curb'].bounds
-for n in(13,14,15,17,20,22,23,24,25,31):line([(cr(n)[2]+3.75,y) for y in(-37,-3,31,65,99,132)],0,1)
+for n in(13,14,15,17,20,22,23,24,25,31):line([(cr(n)[2]+3.75,y) for y in(-37,-3 if n!=25 else -11.3,31,65,99,132)],0,1)
 for n in(27,28,29):line([(cr(n)[2]+3.75,y) for y in(6,38,70,101,132)],0,1)
 line([(mp(778,0)[0]+3.75,y) for y in(120,)],0,1)
 line([(cr(n)[0]+w,152.07-3.75) for n in(2,6,12,16,21,26,30) for w in np.arange(18,cr(n)[2]-cr(n)[0]-8,33.)],1,1)
@@ -282,6 +286,7 @@ fill(im,Point(*LAG).buffer(r0),col['grama'],k);fill(im,Point(*LAG).buffer(15),(1
 fill(im,Bx(-3.75,-30,3.75,130).union(Bx(48.25,-30,55.75,130)),(77,75,75),k)
 for x in(0,52):fill(im,Bx(x-6.3,-30,x-3.75,130).union(Bx(x+3.75,-30,x+6.3,130)),(191,202,207),k);[fill(im,Bx(x+a,y+.3,x+a+13,y+9.7),(118,140,168) if (y//10+i)%2 else (92,112,150),k) for i,a in enumerate((-19.3,6.3)) for y in range(-30,130,10)]
 for h,y0,y1 in((GR['S'],SY+6.3,SY+19),(GR['N'],NY+6.3,NY+19)):[fill(im,Bx(a+i*10+.3,y0,a+i*10+9.7,y1),(105,125,160),k) for a,b_ in h for i in range(int((b_-a)/10+.5))]
+for _,w in MEU:fill(im,QB[25]['lots'][w-1].buffer(-.3),(105,125,160),k)
 for x,y,*_ in TREES:
     cv2.circle(im,(int((x-RX)*k),int((y-RY)*k)),3,(50,92,64),-1,cv2.LINE_AA)
 cv2.imwrite(S+'/out/tex/radar.webp',im[::-1],[cv2.IMWRITE_WEBP_QUALITY,80])
