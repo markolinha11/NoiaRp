@@ -1,0 +1,103 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { loadStreet, loadAir, patchDynamic } from './scene.js';
+import { loadPlayer } from './player-model.js';
+import { World } from './world.js';
+
+const $ = i => document.getElementById(i), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt)), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+const touch = matchMedia('(pointer: coarse)').matches; document.body.classList.toggle('touch', touch);
+const test = globalThis.__TEST__;
+
+const r = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: !!test });
+r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = .62; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; $('tela').append(r.domElement);
+let scale = Math.min(devicePixelRatio, touch ? 1.5 : 1.5); const cam = new THREE.PerspectiveCamera(55, 1, .08, 900);
+const resize = () => { const w = innerWidth, h = innerHeight; r.setPixelRatio(scale); r.setSize(w, h); cam.aspect = w / h; cam.fov = w < h ? 68 : 52; cam.updateProjectionMatrix(); };
+addEventListener('resize', resize); resize();
+
+const man = new THREE.LoadingManager(); man.onProgress = (u, a, b) => { $('barra').style.width = Math.round(100 * a / Math.max(b, 34)) + '%'; };
+async function boot(saved) {
+  const lowMem = r.capabilities.maxTextureSize < 4096 || (navigator.deviceMemory || 8) <= 4;
+  const ground = { value: 0 };
+  const [street, air, col] = await Promise.all([loadStreet(r, './', { manager: man, lowMem }), loadAir(), fetch('./colisao.json').then(x => x.json())]);
+  const { scene, uniforms: U, light, sunDir } = street, world = new World(col), dyn = m => patchDynamic(m, air, U, ground);
+  const pl = await loadPlayer(r, './', dyn); scene.add(pl.root);
+  // the only real-time shadow is cast by what moves
+  light.castShadow = true; light.shadow.mapSize.set(1024, 1024); Object.assign(light.shadow.camera, { left: -2.2, right: 2.2, top: 2.2, bottom: -2.2, near: 1, far: 40 }); light.shadow.bias = -.0012; light.shadow.normalBias = .02; light.shadow.radius = 2; scene.add(light.target);
+  pl.root.traverse(o => { if (o.isMesh) o.receiveShadow = true; });
+  const mix = new THREE.AnimationMixer(pl.root), act = {}; for (const k in pl.clips) { act[k] = mix.clipAction(pl.clips[k]); act[k].play(); act[k].setEffectiveWeight(k === 'idle' ? 1 : 0); if (k !== 'idle') act[k].timeScale = 0; }
+  const ball = (await new GLTFLoader().loadAsync('./bola.glb')).scene; { const t = await new THREE.TextureLoader().loadAsync('./tex/bola.jpg'); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; const m = new THREE.MeshStandardMaterial({ map: t, roughness: .7 }); dyn(m); ball.traverse(o => { if (o.isMesh) { o.material = m; o.castShadow = true; } }); scene.add(ball); }
+  const blob = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 2, 32, 32, 31); g.addColorStop(0, 'rgba(0,0,0,.62)'); g.addColorStop(.5, 'rgba(0,0,0,.28)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); const m = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, toneMapped: false }); return s => { const q = new THREE.Mesh(new THREE.PlaneGeometry(s, s), m); q.rotation.x = -Math.PI / 2; q.renderOrder = 5; scene.add(q); return q; }; })(), blobP = blob(.95), blobB = blob(.34);
+
+  // ---- state
+  const P = { x: .9, y: -3.6, z: 0, vz: 0, dir: Math.PI, spd: 0, air: 0, phase: 0, gy: 0, ...(saved?.P || {}) }, B = { x: 1.75, y: 6.4, z: .12, vx: 0, vy: 0, vz: 0 }, C = { yaw: Math.PI, pitch: .10, dist: 3.3, idle: 9, ...(saved?.C || {}) };
+  P.gy = P.z = world.ground(P.x, P.y); B.z = world.ground(B.x, B.y) + .11;
+  const I = { mx: 0, my: 0, jump: false, kick: false, run: false }, keys = {}; let playing = !!saved?.on;
+  self.claude?.hot?.snapshot(() => ({ P: { x: P.x, y: P.y, dir: P.dir }, C: { yaw: C.yaw, pitch: C.pitch }, on: playing }));
+
+  // ---- sound (synthesised)
+  let ac, nb; const sound = () => { if (ac) return ac.resume(); try { ac = new AudioContext(); nb = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = nb.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    const w = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); w.buffer = nb; w.loop = true; f.type = 'lowpass'; f.frequency.value = 260; g.gain.value = .02; w.connect(f).connect(g).connect(ac.destination); w.start(); setInterval(bird, 2600); } catch { ac = null; } };
+  const hit = (f0, dur, vol, q = 1) => { if (!ac || document.hidden) return; const t = ac.currentTime, s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = nb; f.type = 'bandpass'; f.frequency.value = f0; f.Q.value = q; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur); s.connect(f).connect(g).connect(ac.destination); s.start(t, Math.random() * .8, dur); };
+  const bird = () => { if (!ac || document.hidden || Math.random() < .4) return; const n = 2 + Math.random() * 4 | 0, b = 2600 + Math.random() * 1500; for (let i = 0; i < n; i++) { const t = ac.currentTime + i * .14, o = ac.createOscillator(), g = ac.createGain(); o.frequency.setValueAtTime(b, t); o.frequency.exponentialRampToValueAtTime(b * (1.2 + Math.random() * .3), t + .07); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.012, t + .02); g.gain.linearRampToValueAtTime(0, t + .1); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + .12); } };
+
+  // ---- input
+  const start = () => { if (playing) return; playing = true; document.body.classList.add('jogando'); sound(); if (touch) { document.documentElement.requestFullscreen?.().then(() => screen.orientation?.lock?.('landscape').catch(() => {})).catch(() => {}); } };
+  $('jogar').addEventListener('click', start); if (playing) document.body.classList.add('jogando');
+  addEventListener('keydown', e => { keys[e.code] = 1; if (e.code === 'Space') { I.jump = true; e.preventDefault(); } if (e.code === 'KeyE' || e.code === 'KeyF') I.kick = true; if (e.code === 'Enter') start(); if (e.code.startsWith('Arrow')) e.preventDefault(); }); addEventListener('keyup', e => { keys[e.code] = 0; }); addEventListener('blur', () => { for (const k in keys) keys[k] = 0; });
+  const ptr = new Map(), st = $('stick'), kn = $('knob');
+  $('tela').addEventListener('pointerdown', e => { if (!playing) return; e.preventDefault(); const left = e.pointerType !== 'mouse' && e.clientX < innerWidth * .45 && ![...ptr.values()].some(p => p.k); $('tela').setPointerCapture(e.pointerId); ptr.set(e.pointerId, { k: left, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }); if (left) { st.style.left = e.clientX + 'px'; st.style.top = e.clientY + 'px'; st.classList.add('on'); } });
+  $('tela').addEventListener('pointermove', e => { const p = ptr.get(e.pointerId); if (!p) return; if (p.k) { const R = 52; let dx = e.clientX - p.x0, dy = e.clientY - p.y0, d = Math.hypot(dx, dy); if (d > R) { dx *= R / d; dy *= R / d; } kn.style.transform = `translate(${dx}px,${dy}px)`; I.mx = dx / R; I.my = -dy / R; } else { const k = e.pointerType === 'mouse' ? .0045 : .0062; C.yaw -= (e.clientX - p.x) * k; C.pitch = clamp(C.pitch + (e.clientY - p.y) * k * .8, -.35, 1.1); C.idle = 0; } p.x = e.clientX; p.y = e.clientY; });
+  const up = e => { const p = ptr.get(e.pointerId); if (p?.k) { I.mx = I.my = 0; kn.style.transform = ''; st.classList.remove('on'); st.style.left = st.style.top = ''; } ptr.delete(e.pointerId); }; for (const n of ['pointerup', 'pointercancel']) $('tela').addEventListener(n, up);
+  $('tela').addEventListener('wheel', e => { C.dist = clamp(C.dist + e.deltaY * .003, 1.8, 6); e.preventDefault(); }, { passive: false }); addEventListener('contextmenu', e => e.preventDefault());
+  $('pular').addEventListener('pointerdown', e => { e.preventDefault(); I.jump = true; }); $('chutar').addEventListener('pointerdown', e => { e.preventDefault(); I.kick = true; });
+
+  // ---- simulation
+  const walkS = pl.speeds.walk, runS = pl.speeds.run, W = { idle: 1, walk: 0, run: 0, air: 0 };
+  function step(dt) {
+    let mx = I.mx, my = I.my, run = Math.hypot(mx, my) > .88; const kx = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0), ky = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0); if (kx || ky) { const d = Math.hypot(kx, ky); mx = kx / d; my = ky / d; run = !!(keys.ShiftLeft || keys.ShiftRight); }
+    if (!playing) mx = my = 0; const mag = Math.min(1, Math.hypot(mx, my)), moving = mag > .12;
+    // camera forward on the ground, in street coordinates
+    const want = moving ? (run ? runS * 1.08 : Math.max(.8, walkS * Math.min(1, mag / .8))) : 0; P.spd = damp(P.spd, want, want > P.spd ? 7 : 10, dt); if (P.spd < .03) P.spd = 0;
+    if (moving) { const a = C.yaw + Math.atan2(-mx, my), d = wrap(a - P.dir); P.dir = wrap(P.dir + clamp(d, -1, 1) * Math.min(1, dt * (P.air ? 3 : 9))); }
+    const fx = Math.sin(P.dir), fy = -Math.cos(P.dir); P.x += fx * P.spd * dt; P.y += fy * P.spd * dt; const ox = P.x, oy = P.y, n = world.resolve(P, .28); if (n && moving) P.spd *= 1 - Math.min(.9, dt * 8 * Math.max(0, -(n[0] * fx + n[1] * fy)));
+    const g = world.ground(P.x, P.y); if (I.jump && !P.air && playing) { P.vz = 4.1; P.air = 1e-4; hit(500, .08, .05); } I.jump = false;
+    if (P.air) { P.air += dt; P.vz -= 11.5 * dt; P.z += P.vz * dt; if (P.z <= g && P.vz < 0) { P.z = g; P.air = 0; P.vz = 0; hit(260, .12, .16); } } else P.z = Math.abs(g - P.z) < .4 ? damp(P.z, g, 16, dt) : g;
+    P.gy = g;
+    // animation: walk and run share one phase so feet stay in step
+    const s = P.spd, a = P.air ? 1 : 0, wr = clamp((s - walkS * 1.15) / (runS * .8 - walkS * 1.15), 0, 1), mv = clamp(s / .7, 0, 1), T = { idle: (1 - mv) * (1 - a), walk: mv * (1 - wr) * (1 - a), run: mv * wr * (1 - a), air: a };
+    for (const k in T) { W[k] = damp(W[k], T[k], k === 'air' || a ? 14 : 11, dt); act[k].setEffectiveWeight(W[k]); }
+    const dw = pl.clips.walk.duration, dr = pl.clips.run.duration, rate = (1 - wr) * s / walkS / dw + wr * s / runS / dr, old = P.phase; if (!P.air) P.phase = (P.phase + rate * dt) % 1; act.walk.time = P.phase * dw; act.run.time = P.phase * dr;
+    if (!P.air && s > .5 && (old < .12 && P.phase >= .12 || old < .62 && P.phase >= .62)) hit(run ? 330 : 420, .07, run ? .13 : .055, .8);
+    mix.update(dt); pl.root.position.set(P.x, P.z, -P.y); pl.root.rotation.y = P.dir;
+    // ball
+    { const dx = B.x - P.x, dy = B.y - P.y, d = Math.hypot(dx, dy), low = B.z - P.z < 1.1; if (I.kick && playing && d < 1.35 && low) { const k = 10.5; B.vx = fx * k; B.vy = fy * k; B.vz = 3.2; hit(170, .14, .45); } else if (d < .42 && low && d > .001) { const v = Math.max(1.2, s * 1.35); B.vx = dx / d * v * .5 + fx * v * .7; B.vy = dy / d * v * .5 + fy * v * .7; B.x = P.x + dx / d * .43; B.y = P.y + dy / d * .43; if (s > 1) hit(180, .08, .10); } I.kick = false;
+      B.vz -= 9.8 * dt; B.x += B.vx * dt; B.y += B.vy * dt; B.z += B.vz * dt; const gb = world.ground(B.x, B.y) + .11; if (B.z < gb) { if (gb - B.z > .06 && B.vz > -1 && Math.hypot(B.vx, B.vy) < 2) { B.x -= B.vx * dt; B.y -= B.vy * dt; B.vx *= -.4; B.vy *= -.4; } B.z = gb; if (B.vz < -1.2) { hit(190, .09, Math.min(.25, -B.vz * .04)); B.vz *= -.55; } else B.vz = 0; const f = Math.exp(-.75 * dt); B.vx *= f; B.vy *= f; if (Math.hypot(B.vx, B.vy) < .06) B.vx = B.vy = 0; }
+      const nb_ = world.resolve(B, .11, B.z - world.ground(B.x, B.y)); if (nb_) { const v = B.vx * nb_[0] + B.vy * nb_[1]; if (v < 0) { B.vx -= 1.6 * v * nb_[0]; B.vy -= 1.6 * v * nb_[1]; if (v < -2) hit(210, .1, .2); } }
+      const v = Math.hypot(B.vx, B.vy); if (v > .02) ball.applyQuaternion(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(-B.vy / v, 0, -B.vx / v), v * dt / .11)); ball.position.set(B.x, B.z, -B.y); }
+    C.idle += dt; if (moving && C.idle > 1.6 && touch) { const d = wrap(P.dir - C.yaw); if (Math.abs(d) < 2.4) C.yaw = wrap(C.yaw + d * Math.min(1, dt * .9)); }
+  }
+  const tgt = new THREE.Vector3(), look = new THREE.Vector3();
+  function camera(dt) {
+    const h = 1.42, cp = Math.cos(C.pitch), sx = Math.sin(C.yaw), sy = -Math.cos(C.yaw), rx = sy, ry = -sx;   // right-hand vector on the ground
+    look.set(P.x, damp(look.y || P.z, P.z, 9, dt), 0); C.side = damp(C.side ?? -1, playing ? .32 : innerWidth > innerHeight ? -.95 : 0, 3, dt); const tx = P.x + rx * C.side, ty = P.y + ry * C.side; let d = C.dist * (innerWidth < innerHeight ? 1.25 : 1);
+    const free = P.x > 6.4, lo = -6.08, hi = free ? 15 : 6.08, vx = -sx * cp, vy = -sy * cp; if (vx * d + tx < lo) d = (lo - tx) / vx; if (vx * d + tx > hi) d = (hi - tx) / vx; if (vy * d + ty < -29.6) d = (-29.6 - ty) / vy; if (vy * d + ty > 129.5) d = (129.5 - ty) / vy; d = Math.max(.75, d);
+    C.d = C.d ? (d < C.d ? damp(C.d, d, 18, dt) : damp(C.d, d, 5, dt)) : d; const x = tx + vx * C.d, y = ty + vy * C.d; let z = look.y + h + Math.sin(C.pitch) * C.d; z = Math.max(z, world.ground(x, y) + .22);
+    cam.position.set(x, z, -y); tgt.set(tx, look.y + h + .02, -ty); cam.lookAt(tgt);
+  }
+  const rc = $('radar').getContext('2d');
+  function radar() { const n = 132, k = 3.6; rc.setTransform(1, 0, 0, 1, 0, 0); rc.clearRect(0, 0, n, n); rc.save(); rc.beginPath(); rc.arc(66, 66, 62, 0, 7); rc.clip(); rc.fillStyle = '#6f7d58'; rc.fillRect(0, 0, n, n); rc.translate(66, 66); rc.rotate(C.yaw - Math.PI); rc.scale(k, -k); rc.translate(-P.x, -P.y);
+    rc.fillStyle = '#a99f8c'; rc.fillRect(-16, -42, 9.7, 185); rc.fillRect(6.3, -42, 9.7, 185); rc.fillStyle = '#8d6248'; rc.fillRect(6.3, 20, 9.7, 10); rc.fillStyle = '#cfcabf'; rc.fillRect(-6.3, -30, 12.6, 160); rc.fillStyle = '#4b4b4d'; rc.fillRect(-3.75, -30, 7.5, 160); rc.fillStyle = '#e9e6dd'; for (const [x, y, a, b] of world.boxes) if (b > 1.9) rc.fillRect(x - a, y - b, a * 2, b * 2); rc.fillStyle = '#ffcf3a'; rc.beginPath(); rc.arc(B.x, B.y, .85, 0, 7); rc.fill(); rc.restore();
+    rc.save(); rc.translate(66, 66); rc.rotate(C.yaw - P.dir); rc.fillStyle = '#fff'; rc.strokeStyle = '#1a1a1a'; rc.lineWidth = 2; rc.beginPath(); rc.moveTo(0, -9); rc.lineTo(6.5, 7); rc.lineTo(0, 3); rc.lineTo(-6.5, 7); rc.closePath(); rc.stroke(); rc.fill(); rc.restore(); }
+  const fit = () => { ground.value = P.gy - (Math.abs(P.x) > 3.75 ? .1 : 0); light.target.position.set(P.x, P.z + .9, -P.y); light.position.copy(light.target.position).addScaledVector(sunDir, 18); light.target.updateMatrixWorld();
+    blobP.position.set(P.x, P.gy + .012, -P.y); blobP.scale.setScalar(clamp(1 - (P.z - P.gy) * .6, .3, 1)); blobB.position.set(B.x, world.ground(B.x, B.y) + .012, -B.y); blobB.scale.setScalar(clamp(1.2 - (B.z - world.ground(B.x, B.y)) * .7, .1, 1)); };
+  // ---- loop with automatic resolution
+  let last = 0, acc = 0, fr = 0, ft = 0, slow = 0;
+  function frame(t) { const raw = Math.min(.25, (t - last) / 1000 || .016); last = t; acc = Math.min(acc + raw, .1); const h = 1 / 60; if (raw < .012) { step(raw); acc = 0; } else while (acc >= h * .999) { step(h); acc -= h; } if (!playing) C.yaw = Math.PI + Math.sin(t * .00012) * .22; camera(raw); fit(); U.uTime.value = t / 1000; r.render(scene, cam); radar();
+    fr++; ft += raw; if (ft > 1) { const f = fr / ft; $('fps').textContent = Math.round(f) + ' fps'; fr = ft = 0; if (playing && !document.hidden) { slow = f < 40 ? slow + 1 : f > 57 ? slow - .34 : 0; if (slow >= 3 && scale > .6) { scale = Math.max(.6, scale * .82); slow = 0; resize(); } } } }
+  if (test) Object.assign(globalThis, { G: { P, B, C, I, keys, step, camera, fit, start, world, r, render: () => { camera(10); fit(); r.render(scene, cam); radar(); return r.info.render; } } });
+  await r.compileAsync(scene, cam).catch(() => {}); step(.016); camera(1); fit(); r.render(scene, cam); document.body.classList.add('pronto'); $('barra').style.width = '100%';
+  r.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); $('erro').textContent = 'O celular ficou sem memória de vídeo. Feche outros aplicativos e abra o jogo de novo.'; document.body.classList.add('falhou'); });
+  if (!test) r.setAnimationLoop(frame); else globalThis.ready = true;
+}
+const go = s => boot(s).catch(e => { console.error(e); $('erro').textContent = 'Não consegui carregar a rua. Confira a internet e abra o jogo de novo.'; document.body.classList.add('falhou'); });
+self.claude?.hot?.ready ? self.claude.hot.ready(go) : go(self.claude?.hot?.data);

@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>Rua de Bairro</title>
+<meta name="claude:search" content="Jogo 3D em terceira pessoa numa rua de bairro brasileiro ao fim da tarde. A pessoa anda, corre, pula e chuta uma bola com controles de toque ou teclado. Visual realista, com casas, muros, postes, fiação e uma obra. Primeira etapa de um jogo de mundo aberto.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Barlow:wght@500&display=swap');
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+html,body{margin:0;height:100%;overflow:hidden;background:#3a3430;color:#fff;font:500 16px/1.45 Barlow,system-ui,sans-serif;touch-action:none;overscroll-behavior:none}
+#tela{position:fixed;inset:0;touch-action:none}canvas{display:block}
+#tela canvas{width:100%!important;height:100%!important}
+#hud{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .4s}.jogando #hud{opacity:1}
+#radar{position:absolute;left:18px;top:16px;width:96px;height:96px;border-radius:50%;border:3px solid #1d1b19;background:#1d1b19}
+#fps{position:absolute;left:18px;top:116px;width:96px;text-align:center;font-size:13px;text-shadow:0 1px 2px #000}
+#stick{position:absolute;left:96px;top:calc(100% - 96px);width:116px;height:116px;margin:-58px;border-radius:50%;border:2px solid #fff8;background:#0003;display:none}
+#knob{position:absolute;left:31px;top:31px;width:50px;height:50px;border-radius:50%;background:#fffb}
+.b{position:absolute;display:none;align-items:center;justify-content:center;pointer-events:auto;border-radius:50%;border:2px solid #fff9;background:#0005;color:#fff;font:600 19px 'Barlow Condensed',sans-serif;touch-action:none}
+.b:active{background:#d9a728;color:#1d1b19}.touch #stick{display:block}.touch .b{display:flex}.touch #ajuda{display:none}
+#pular{right:26px;bottom:104px;width:76px;height:76px}#chutar{right:112px;bottom:36px;width:76px;height:76px}
+#ajuda{position:absolute;right:20px;bottom:16px;font-size:14px;text-shadow:0 1px 3px #000}
+#abre{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;padding:clamp(20px,5vw,56px);background:linear-gradient(#0000 35%,#17110dcc);transition:opacity .4s}
+.jogando #abre{opacity:0;pointer-events:none}
+h1{font:800 clamp(44px,9vw,92px)/.92 'Barlow Condensed',sans-serif;margin:0 0 10px;text-shadow:0 2px 14px #0007}
+p{margin:0 0 18px;max-width:25em;text-shadow:0 1px 4px #000a}
+#jogar{display:none;min-height:54px;padding:0 34px;border:0;border-radius:8px;background:#f0b92c;color:#1d1713;font:800 26px 'Barlow Condensed',sans-serif;cursor:pointer}#jogar:focus-visible{outline:3px solid #fff}
+.pronto #jogar{display:block}.pronto #carga,.falhou #carga,.falhou #jogar{display:none}
+#carga{width:min(300px,80vw);height:8px;border-radius:4px;background:#fff3;overflow:hidden}#barra{height:100%;width:4%;background:#f0b92c;transition:width .2s}
+#erro{display:none}.falhou #erro{display:block}.falhou #abre{opacity:1}
+@media(max-height:420px){#radar{width:78px;height:78px}#fps{top:96px;width:78px}#pular{bottom:88px;right:20px}#chutar{bottom:24px;right:100px}}
+</style></head><body>
+<div id="tela"></div>
+<div id="hud"><canvas id="radar" width="132" height="132"></canvas><div id="fps"></div><div id="stick"><div id="knob"></div></div><button class="b" id="pular">Pular</button><button class="b" id="chutar">Chutar</button><div id="ajuda">WASD anda, Shift corre, Espaço pula, E chuta, arraste o mouse para olhar</div></div>
+<div id="abre"><h1>Rua de Bairro</h1><p>Fim de tarde na rua. Ande, corra e bata uma bola. Empurre o direcional até o fim para correr.</p><div id="carga"><div id="barra"></div></div><button id="jogar">Jogar</button><p id="erro" role="alert"></p></div>
+<script type="module" src="game.js"></script>
+</body></html>
